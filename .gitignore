@@ -32,4 +32,5 @@ logs/
 
 # Hackathon / Data
 data/temp/
+docs/DEMO_VIDEO_SCRIPT.md
 *.tmp
