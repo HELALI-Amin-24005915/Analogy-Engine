@@ -63,12 +63,12 @@ class QueueLogWriter:
             self._real_stdout.flush()
 
 
-# Default domain texts (Hydraulics / Electronics example)
-DEFAULT_SOURCE = (
-    "In a pipe, high pressure creates a flow of water, but a narrow section restricts it."
+# Placeholder hints for empty domain fields
+PLACEHOLDER_SOURCE = (
+    "Ex: In a pipe, high pressure creates a flow of water, but a narrow section restricts it."
 )
-DEFAULT_TARGET = (
-    "In a circuit, high voltage drives an electric current, while a resistor limits it."
+PLACEHOLDER_TARGET = (
+    "Ex: In a circuit, high voltage drives an electric current, while a resistor limits it."
 )
 
 # Session state keys
@@ -892,20 +892,29 @@ def main() -> None:
                 st.caption("Enter a source and a target domain to find the analogy between them.")
                 text_source = st.text_area(
                     "Source Domain",
-                    value=DEFAULT_SOURCE,
+                    value="",
+                    placeholder=PLACEHOLDER_SOURCE,
                     height=100,
                     help="Text describing the source domain.",
                     key="dual_source",
                 )
                 text_target = st.text_area(
                     "Target Domain",
-                    value=DEFAULT_TARGET,
+                    value="",
+                    placeholder=PLACEHOLDER_TARGET,
                     height=100,
                     help="Text describing the target domain.",
                     key="dual_target",
                 )
 
                 if st.button("Launch Analysis", key="btn_dual"):
+                    src = text_source.strip()
+                    tgt = text_target.strip()
+                    if not src or not tgt:
+                        st.error(
+                            "Veuillez remplir les deux champs (Source Domain et Target Domain) avant de lancer l'analyse."
+                        )
+                        st.stop()
                     try:
                         llm_config = _get_live_llm_config()
                     except ValueError as e:
@@ -927,8 +936,8 @@ def main() -> None:
                     try:
                         run_pipeline(
                             llm_config,
-                            text_source.strip() or DEFAULT_SOURCE,
-                            text_target.strip() or DEFAULT_TARGET,
+                            src,
+                            tgt,
                             filter_academic=st.session_state.get("filter_academic", False),
                             filter_rd=st.session_state.get("filter_rd", False),
                             filter_noise=st.session_state.get("filter_noise", True),
