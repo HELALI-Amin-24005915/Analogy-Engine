@@ -1,5 +1,12 @@
 # Analogy-Engine
 
+<p align="center">
+  <strong>Discover our live application!</strong><br>
+  <a href="https://helali-amin-24005915-analogy-engine-app-btjlvb.streamlit.app/">
+    <strong>👉 https://helali-amin-24005915-analogy-engine-app-btjlvb.streamlit.app/</strong>
+  </a>
+</p>
+
 [![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://helali-amin-24005915-analogy-engine-app-btjlvb.streamlit.app/)
 
 [![Quality · Doc · Security](https://github.com/HELALI-Amin-24005915/Analogy-Engine/actions/workflows/quality.yml/badge.svg)](https://github.com/HELALI-Amin-24005915/Analogy-Engine/actions/workflows/quality.yml)
@@ -304,7 +311,7 @@ See **[docs/TEST_QUERIES.md](docs/TEST_QUERIES.md)** for a full list of English 
 
 ### Dual Domain Mode
 
-- **Source:** *Biological neural networks learn through synaptic plasticity (STDP) with precise temporal windows.*  
+- **Source:** *Biological neural networks learn through synaptic plasticity (STDP) with precise temporal windows.*
 - **Target:** *Memristor-based neuromorphic architectures reproduce analog computation and plasticity with ultra-low energy consumption.*
 
 ### Researcher Mode
