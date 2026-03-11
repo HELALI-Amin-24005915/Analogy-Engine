@@ -9,6 +9,7 @@ import contextlib
 import queue
 import sys
 import threading
+import time
 import traceback
 from collections.abc import Coroutine
 from datetime import datetime, timezone
@@ -62,6 +63,9 @@ class QueueLogWriter:
         if self._real_stdout is not None:
             self._real_stdout.flush()
 
+
+# Log display
+MAX_MILESTONES = 25
 
 # Placeholder hints for empty domain fields
 PLACEHOLDER_SOURCE = (
@@ -141,7 +145,8 @@ def collect_sources(
 
 
 def _drain_and_show(log_queue: "queue.Queue[str]", log_placeholder: Any, buffer: list[str]) -> None:
-    """Drain log_queue into buffer and update the Streamlit placeholder (main thread only)."""
+    """Drain log_queue into buffer and update the Streamlit placeholder (main thread only).
+    All logs are displayed; the scrollable container handles overflow."""
     try:
         while True:
             buffer.append(log_queue.get_nowait())
@@ -375,16 +380,23 @@ def _drain_milestones(
     milestone_placeholder: Any,
     buffer: list[str],
 ) -> None:
-    """Drain milestone queue into buffer and update placeholder with timestamped log."""
+    """Drain milestone queue into buffer and update placeholder with a clean, compact display."""
     try:
         while True:
             buffer.append(milestone_queue.get_nowait())
     except queue.Empty:
         pass
     if buffer and milestone_placeholder is not None:
+        # Garder uniquement les N derniers milestones
+        recent = buffer[-MAX_MILESTONES:]
         ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
-        lines = [f"[{ts}] {m}" for m in buffer]
-        milestone_placeholder.code("\n".join(lines), language="text")
+        # Format pro : puces compactes, timestamp en en-tête
+        lines = [f"• {m}" for m in recent]
+        body = "\n".join(lines)
+        milestone_placeholder.markdown(
+            f"*Dernière mise à jour : {ts}*\n\n{body}",
+            unsafe_allow_html=False,
+        )
 
 
 def run_pipeline(
@@ -399,12 +411,14 @@ def run_pipeline(
     log_queue: "queue.Queue[str] | None" = None,
     milestone_placeholder: Any | None = None,
     milestone_queue: "queue.Queue[str] | None" = None,
+    external_log_drain: bool = False,
 ) -> None:
     """Run Scout -> Matcher -> Critic (optional refine) -> Architect, then save and store.
     llm_config must be built from build_llm_config_from_input() in Live mode.
     When log_placeholder and log_queue are set, stdout is captured to the queue and the
     placeholder is updated from the main thread after each step (no ScriptRunContext).
-    When milestone_placeholder and milestone_queue are set, agent milestones are shown in the console.
+    When external_log_drain=True, log draining is done by the caller (main thread loop).
+    When milestone_placeholder and milestone_queue are set, agent milestones are shown.
     """
     scout = Scout(llm_config=llm_config)
     matcher = Matcher(llm_config=llm_config)
@@ -428,37 +442,73 @@ def run_pipeline(
     def _milestone(msg: str) -> None:
         if use_milestones and milestone_queue is not None:
             milestone_queue.put(msg)
-            if milestone_placeholder is not None:
+            if milestone_placeholder is not None and not external_log_drain:
                 _drain_milestones(milestone_queue, milestone_placeholder, milestone_buffer)
 
     with stdout_ctx, stderr_ctx:
         with st.status("Running analysis...", expanded=True) as status:
             status.update(label="Scouting...", state="running")
             _milestone("Scout: Extracting logical graph from source domain...")
+            print("[Scout] Processing source domain...")
             graph_a = _run_async(scout.process(text_source))
-            if use_queue and log_queue is not None:
+            if use_queue and log_queue is not None and not external_log_drain:
                 _drain_and_show(log_queue, log_placeholder, log_buffer)
             n_a = len(graph_a.nodes)
             e_a = len(graph_a.edges)
             _milestone(f"Scout: Graph extraction complete — source ({n_a} nodes, {e_a} edges)")
+            print(f"[Scout] Source graph: {n_a} nodes, {e_a} edges")
+            for node in graph_a.nodes:
+                print(f"  • {node.label} ({node.node_type})")
+            for edge in graph_a.edges[:5]:
+                src = next((n.label for n in graph_a.nodes if n.id == edge.source), edge.source)
+                tgt = next((n.label for n in graph_a.nodes if n.id == edge.target), edge.target)
+                print(f"  → {src} --[{edge.relation}]--> {tgt}")
+            if len(graph_a.edges) > 5:
+                print(f"  ... and {len(graph_a.edges) - 5} more edges")
             _milestone("Scout: Extracting logical graph from target domain...")
+            print("[Scout] Processing target domain...")
             graph_b = _run_async(scout.process(text_target))
-            if use_queue and log_queue is not None:
+            if use_queue and log_queue is not None and not external_log_drain:
                 _drain_and_show(log_queue, log_placeholder, log_buffer)
             n_b = len(graph_b.nodes)
             e_b = len(graph_b.edges)
             _milestone(f"Scout: Graph extraction complete — target ({n_b} nodes, {e_b} edges)")
+            print(f"[Scout] Target graph: {n_b} nodes, {e_b} edges")
+            for node in graph_b.nodes:
+                print(f"  • {node.label} ({node.node_type})")
+            for edge in graph_b.edges[:5]:
+                src = next((n.label for n in graph_b.nodes if n.id == edge.source), edge.source)
+                tgt = next((n.label for n in graph_b.nodes if n.id == edge.target), edge.target)
+                print(f"  → {src} --[{edge.relation}]--> {tgt}")
+            if len(graph_b.edges) > 5:
+                print(f"  ... and {len(graph_b.edges) - 5} more edges")
 
             status.update(label="Matching...", state="running")
             _milestone("Matcher: Aligning nodes between domains...")
+            print("[Matcher] Aligning nodes between domains...")
             mapping = _run_async(matcher.process({"graph_a": graph_a, "graph_b": graph_b}))
-            if use_queue and log_queue is not None:
+            if use_queue and log_queue is not None and not external_log_drain:
                 _drain_and_show(log_queue, log_placeholder, log_buffer)
             n_m = len(mapping.node_matches)
             _milestone(f"Matcher: Aligned {n_m} node pairs between domains")
+            expl = (mapping.explanation or "")[:200]
+            print(
+                f"[Matcher] Score: {mapping.score:.2f} | {expl}{'...' if len(mapping.explanation or '') > 200 else ''}"
+            )
+            for m in mapping.node_matches:
+                src_label = next(
+                    (n.label for n in graph_a.nodes if n.id == m.source_id), m.source_id
+                )
+                tgt_label = next(
+                    (n.label for n in graph_b.nodes if n.id == m.target_id), m.target_id
+                )
+                print(f"  • {src_label} ↔ {tgt_label} ({m.source_ontology or '?'})")
+                r = (m.reasoning or "")[:120]
+                print(f"    Reasoning: {r}{'...' if len(m.reasoning or '') > 120 else ''}")
 
             status.update(label="Critiquing...", state="running")
             _milestone("Critic: Validating mapping consistency and confidence...")
+            print("[Critic] Validating mapping...")
             ontology_ok, ontology_issues = _check_ontology_alignment(mapping, graph_a, graph_b)
             if not ontology_ok:
                 hypothesis = ValidatedHypothesis(
@@ -467,9 +517,17 @@ def run_pipeline(
                     issues=ontology_issues,
                     confidence=0.0,
                 )
+                print(f"[Critic] Ontology check FAILED: {ontology_issues}")
             else:
                 hypothesis = _run_async(critic.process(mapping))
-            if use_queue and log_queue is not None:
+                print(
+                    f"[Critic] Confidence: {hypothesis.confidence:.2f} | "
+                    f"Consistent: {hypothesis.is_consistent}"
+                )
+                if hypothesis.issues:
+                    for issue in hypothesis.issues:
+                        print(f"  ⚠ {issue}")
+            if use_queue and log_queue is not None and not external_log_drain:
                 _drain_and_show(log_queue, log_placeholder, log_buffer)
             _milestone(
                 f"Critic: Confidence {hypothesis.confidence:.2f}, "
@@ -478,6 +536,7 @@ def run_pipeline(
 
             if (not hypothesis.is_consistent) or (hypothesis.confidence < 0.8):
                 _milestone("Critic: Triggering refinement loop (Matcher + Critic)...")
+                print("[Critic] Refinement loop: applying critic feedback to Matcher...")
                 refined_mapping = _run_async(
                     matcher.process(
                         {
@@ -504,7 +563,11 @@ def run_pipeline(
                     )
                 else:
                     final_hypothesis = _run_async(critic.process(refined_mapping))
-                if use_queue and log_queue is not None:
+                print(
+                    f"[Critic] After refinement: confidence {final_hypothesis.confidence:.2f}, "
+                    f"consistent {final_hypothesis.is_consistent}"
+                )
+                if use_queue and log_queue is not None and not external_log_drain:
                     _drain_and_show(log_queue, log_placeholder, log_buffer)
                 _milestone(
                     f"Critic: After refinement — confidence {final_hypothesis.confidence:.2f}, "
@@ -515,18 +578,30 @@ def run_pipeline(
 
             status.update(label="Synthesizing...", state="running")
             _milestone("Architect: Generating research report and action plan...")
+            print("[Architect] Generating report...")
             report = _run_async(architect.process(final_hypothesis))
-            if use_queue and log_queue is not None:
+            if use_queue and log_queue is not None and not external_log_drain:
                 _drain_and_show(log_queue, log_placeholder, log_buffer)
             n_mech = len(report.action_plan.transferable_mechanisms)
             _milestone(f"Architect: Report ready — {n_mech} transferable mechanisms")
+            if report.summary:
+                s = report.summary[:150]
+                print(f"[Architect] Summary: {s}{'...' if len(report.summary) > 150 else ''}")
+            print("[Architect] Transferable mechanisms:")
+            for mech in report.action_plan.transferable_mechanisms[:5]:
+                mm = mech[:100]
+                print(f"  • {mm}{'...' if len(mech) > 100 else ''}")
+            if len(report.action_plan.transferable_mechanisms) > 5:
+                print(f"  ... and {len(report.action_plan.transferable_mechanisms) - 5} more")
 
     report.properties["graph_a"] = graph_a.model_dump()
     report.properties["graph_b"] = graph_b.model_dump()
     report.input_query = f"{text_source} | {text_target}"
     report.properties["stored_at"] = datetime.now(timezone.utc).isoformat()
     query = f"{text_source} {text_target}"
+    print("[Pipeline] Collecting sources...")
     report.sources = collect_sources(query, filter_academic, filter_rd, filter_noise)
+    print(f"[Pipeline] Found {len(report.sources)} sources | Report stored.")
     Path("assets/maps").mkdir(parents=True, exist_ok=True)
     draw_analogy(report, output_path="assets/maps/last_analogy_graph.png")
     librarian.store_report(report)
@@ -841,7 +916,8 @@ def main() -> None:
         st.caption(
             "Watch the AI agents collaborate in real-time (Scout → Matcher → Critic → Architect)"
         )
-        with st.expander("Agent Activity Log", expanded=False):
+        with st.expander("Agent Activity Log", expanded=True):
+            st.caption("Agent progress in real time")
             agent_log_placeholder = st.empty()
         agent_milestone_queue: queue.Queue[str] = queue.Queue()
 
@@ -912,7 +988,7 @@ def main() -> None:
                     tgt = text_target.strip()
                     if not src or not tgt:
                         st.error(
-                            "Veuillez remplir les deux champs (Source Domain et Target Domain) avant de lancer l'analyse."
+                            "Please fill in both fields (Source Domain and Target Domain) before launching the analysis."
                         )
                         st.stop()
                     try:
@@ -922,7 +998,9 @@ def main() -> None:
                         st.stop()
                     st.info("Analysis running… (2–5 minutes depending on API calls)")
                     with st.expander("Reasoning Process", expanded=True):
-                        log_area = st.empty()
+                        st.caption("Live output (scrollable)")
+                        with st.container(height=320):
+                            log_area = st.empty()
                     log_queue_dual: queue.Queue[str] = queue.Queue()
                     ctx = get_script_run_ctx() if get_script_run_ctx is not None else None
                     original_start = threading.Thread.start
@@ -934,18 +1012,50 @@ def main() -> None:
 
                         threading.Thread.start = _patched_start  # type: ignore[method-assign]
                     try:
-                        run_pipeline(
-                            llm_config,
-                            src,
-                            tgt,
-                            filter_academic=st.session_state.get("filter_academic", False),
-                            filter_rd=st.session_state.get("filter_rd", False),
-                            filter_noise=st.session_state.get("filter_noise", True),
-                            log_placeholder=log_area,
-                            log_queue=log_queue_dual,
-                            milestone_placeholder=agent_log_placeholder,
-                            milestone_queue=agent_milestone_queue,
+                        pipeline_done: list[bool] = [False]
+                        pipeline_error: list[BaseException | None] = [None]
+
+                        def _run_pipeline_thread() -> None:
+                            try:
+                                run_pipeline(
+                                    llm_config,
+                                    src,
+                                    tgt,
+                                    filter_academic=st.session_state.get("filter_academic", False),
+                                    filter_rd=st.session_state.get("filter_rd", False),
+                                    filter_noise=st.session_state.get("filter_noise", True),
+                                    log_placeholder=log_area,
+                                    log_queue=log_queue_dual,
+                                    milestone_placeholder=agent_log_placeholder,
+                                    milestone_queue=agent_milestone_queue,
+                                    external_log_drain=True,
+                                )
+                            except BaseException as e:
+                                pipeline_error[0] = e
+                            finally:
+                                pipeline_done[0] = True
+
+                        pipeline_thread = threading.Thread(target=_run_pipeline_thread)
+                        pipeline_thread.start()
+                        log_buffer_dual: list[str] = []
+                        milestone_buffer_dual: list[str] = []
+                        while not pipeline_done[0]:
+                            _drain_and_show(log_queue_dual, log_area, log_buffer_dual)
+                            _drain_milestones(
+                                agent_milestone_queue,
+                                agent_log_placeholder,
+                                milestone_buffer_dual,
+                            )
+                            time.sleep(0.2)
+                        pipeline_thread.join()
+                        _drain_and_show(log_queue_dual, log_area, log_buffer_dual)
+                        _drain_milestones(
+                            agent_milestone_queue,
+                            agent_log_placeholder,
+                            milestone_buffer_dual,
                         )
+                        if pipeline_error[0]:
+                            raise pipeline_error[0]
                         st.rerun()
                     except Exception as e:
                         st.error(f"Authentication error: Check your API key and endpoint. {e}")
@@ -984,7 +1094,9 @@ def main() -> None:
                             st.stop()
                         st.info("Analysis running… (2–5 minutes depending on API calls)")
                         with st.expander("Reasoning Process", expanded=True):
-                            log_area_res = st.empty()
+                            st.caption("Live output (scrollable)")
+                            with st.container(height=320):
+                                log_area_res = st.empty()
                         log_queue_res: queue.Queue[str] = queue.Queue()
                         ctx = get_script_run_ctx() if get_script_run_ctx is not None else None
                         original_start = threading.Thread.start
@@ -998,28 +1110,85 @@ def main() -> None:
                         try:
                             visionary = Visionary(llm_config=llm_config)
                             writer_res = QueueLogWriter(log_queue_res)
-                            with (
-                                contextlib.redirect_stdout(writer_res),
-                                contextlib.redirect_stderr(writer_res),
-                            ):
-                                with st.status(
-                                    "Visionary suggesting source domain...", expanded=True
+                            result_holder: list[str | None] = [None]
+
+                            def _run_visionary() -> None:
+                                with (
+                                    contextlib.redirect_stdout(writer_res),
+                                    contextlib.redirect_stderr(writer_res),
                                 ):
-                                    suggested_source = _run_async(visionary.process(problem))
+                                    print("[Visionary] Suggesting source domain...")
+                                    result_holder[0] = _run_async(visionary.process(problem))
+                                    if result_holder[0]:
+                                        s = result_holder[0][:150]
+                                        print(
+                                            f"[Visionary] Suggestion: {s}"
+                                            f"{'...' if len(result_holder[0]) > 150 else ''}"
+                                        )
+
+                            visionary_thread = threading.Thread(target=_run_visionary)
+                            visionary_thread.start()
+                            log_buffer_res: list[str] = []
+                            with st.status("Visionary suggesting source domain...", expanded=True):
+                                while visionary_thread.is_alive():
+                                    _drain_and_show(log_queue_res, log_area_res, log_buffer_res)
+                                    time.sleep(0.3)
+                                visionary_thread.join()
+                                _drain_and_show(log_queue_res, log_area_res, log_buffer_res)
+                            suggested_source = result_holder[0]
                             if suggested_source:
                                 st.info(f"**Visionary suggests looking at:** {suggested_source}")
-                                run_pipeline(
-                                    llm_config,
-                                    suggested_source,
-                                    problem,
-                                    filter_academic=st.session_state.get("filter_academic", False),
-                                    filter_rd=st.session_state.get("filter_rd", False),
-                                    filter_noise=st.session_state.get("filter_noise", True),
-                                    log_placeholder=log_area_res,
-                                    log_queue=log_queue_res,
-                                    milestone_placeholder=agent_log_placeholder,
-                                    milestone_queue=agent_milestone_queue,
+                                pipeline_done_res: list[bool] = [False]
+                                pipeline_error_res: list[BaseException | None] = [None]
+
+                                def _run_pipeline_res_thread() -> None:
+                                    try:
+                                        run_pipeline(
+                                            llm_config,
+                                            suggested_source,
+                                            problem,
+                                            filter_academic=st.session_state.get(
+                                                "filter_academic", False
+                                            ),
+                                            filter_rd=st.session_state.get("filter_rd", False),
+                                            filter_noise=st.session_state.get("filter_noise", True),
+                                            log_placeholder=log_area_res,
+                                            log_queue=log_queue_res,
+                                            milestone_placeholder=agent_log_placeholder,
+                                            milestone_queue=agent_milestone_queue,
+                                            external_log_drain=True,
+                                        )
+                                    except BaseException as e:
+                                        pipeline_error_res[0] = e
+                                    finally:
+                                        pipeline_done_res[0] = True
+
+                                pipeline_thread_res = threading.Thread(
+                                    target=_run_pipeline_res_thread
                                 )
+                                pipeline_thread_res.start()
+                                milestone_buffer_res: list[str] = []
+                                while not pipeline_done_res[0]:
+                                    _drain_and_show(
+                                        log_queue_res,
+                                        log_area_res,
+                                        log_buffer_res,
+                                    )
+                                    _drain_milestones(
+                                        agent_milestone_queue,
+                                        agent_log_placeholder,
+                                        milestone_buffer_res,
+                                    )
+                                    time.sleep(0.2)
+                                pipeline_thread_res.join()
+                                _drain_and_show(log_queue_res, log_area_res, log_buffer_res)
+                                _drain_milestones(
+                                    agent_milestone_queue,
+                                    agent_log_placeholder,
+                                    milestone_buffer_res,
+                                )
+                                if pipeline_error_res[0]:
+                                    raise pipeline_error_res[0]
                                 st.rerun()
                             else:
                                 st.error("Visionary did not return a source suggestion.")
