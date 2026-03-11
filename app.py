@@ -6,7 +6,6 @@ Run with: streamlit run app.py
 
 import asyncio
 import contextlib
-import io
 import queue
 import sys
 import threading
@@ -17,7 +16,7 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 import streamlit as st
-from fpdf import FPDF  # type: ignore[import-untyped]
+from fpdf import FPDF
 
 from agents import Architect, Critic, Librarian, Matcher, Scout, Visionary
 from core.config import build_llm_config, build_llm_config_from_input, get_config
@@ -368,9 +367,7 @@ def generate_pdf(report: ResearchReport, include_sources: bool = False) -> bytes
         for url in report.sources:
             _write(url)
 
-    buf = io.BytesIO()
-    pdf.output(buf)
-    return buf.getvalue()
+    return bytes(pdf.output())
 
 
 def _drain_milestones(

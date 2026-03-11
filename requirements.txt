@@ -28,6 +28,7 @@ mypy>=1.11.0
 pip-audit>=2.0.0
 pytest>=8.0.0
 pytest-asyncio>=0.24.0
+types-fpdf2
 types-networkx>=3.0.0
 types-requests>=2.31.0
 types-setuptools>=70.0.0

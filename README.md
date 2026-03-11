@@ -3,7 +3,7 @@
 <p align="center">
   <strong>Discover our live application!</strong><br>
   <a href="https://helali-amin-24005915-analogy-engine-app-btjlvb.streamlit.app/">
-    <strong>👉 https://helali-amin-24005915-analogy-engine-app-btjlvb.streamlit.app/</strong>
+    <strong>https://helali-amin-24005915-analogy-engine-app-btjlvb.streamlit.app/</strong>
   </a>
 </p>
 
