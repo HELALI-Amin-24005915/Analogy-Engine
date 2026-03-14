@@ -21,6 +21,15 @@
   <br>
 </p>
 
+<p align="center">
+  <strong>🎬 Demo Video</strong><br><br>
+  <a href="https://www.youtube.com/watch?v=kS-QALamBHU">
+    <img src="https://img.youtube.com/vi/kS-QALamBHU/maxresdefault.jpg" alt="Analogy-Engine — Demo Video" width="600">
+  </a>
+  <br>
+  <em>▶️ Watch the full demo on YouTube</em>
+</p>
+
 ---
 
 **Analogy-Engine** is an AI-powered analogy engine for scientific research. It connects distant domains (e.g. hydraulics ↔ electricity, ecosystems ↔ distributed systems) through a chain of specialized agents and generates structured reports with a technical action plan.
