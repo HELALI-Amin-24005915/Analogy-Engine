@@ -3,7 +3,7 @@ Scout Agent: Abstraction Filter.
 
 Inputs raw text; outputs a structured LogicalPropertyGraph using an AutoGen
 AssistantAgent. Every node is tagged with the Triple-Layer Ontology
-(STRUCTURE, FUNCTION, or ATTRIBUTE); unknown node_type is normalized to STRUCTURE.
+(STRUCTURE, FUNCTION, or ATTRIBUTE); unknown or missing node types are rejected.
 """
 
 import asyncio
@@ -13,7 +13,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from agents.base import BaseAgent
+from agents.base import AgentOutputError, BaseAgent
 from core.ontology import ONTOLOGY_TAXONOMY, VALID_NODE_TYPES
 from core.schema import LogicalPropertyGraph
 
@@ -48,8 +48,7 @@ class Scout(BaseAgent):
 
     Input: raw text (str) describing a domain. Output: LogicalPropertyGraph
     with nodes typed by the Triple-Layer Ontology (STRUCTURE, FUNCTION,
-    ATTRIBUTE). Unknown or invalid node_type from the LLM is normalized to
-    STRUCTURE. Uses an AutoGen AssistantAgent; LLM config is injected via
+    ATTRIBUTE). Unknown or invalid node types from the LLM are rejected. Uses an AutoGen AssistantAgent; LLM config is injected via
     constructor.
     """
 
@@ -96,7 +95,7 @@ class Scout(BaseAgent):
             raise RuntimeError("autogen is not installed; cannot run Scout.")
         text = str(data).strip()
         if not text:
-            return LogicalPropertyGraph(nodes=[], edges=[])
+            raise AgentOutputError("Provide domain text before extracting a graph.")
 
         message = (
             "Extract the logical structure from the following text as JSON "
@@ -138,41 +137,50 @@ class Scout(BaseAgent):
         return "".join(p[:1].upper() + p[1:].lower() for p in parts if p)
 
     def _parse_graph_response(self, content: str) -> LogicalPropertyGraph:
-        """Parse LLM response string into LogicalPropertyGraph.
-
-        Strips markdown code fences if present. Node labels are converted to
-        PascalCase. node_type is normalized to VALID_NODE_TYPES (STRUCTURE,
-        FUNCTION, ATTRIBUTE); any other value is set to STRUCTURE.
-
-        Args:
-            content: Raw LLM response (JSON string, optionally wrapped in ```json).
-
-        Returns:
-            LogicalPropertyGraph with nodes and edges; empty graph on parse failure.
-        """
+        """Validate generated graphs without inventing ontology types or references."""
         content = content.strip()
-        # Remove markdown code block if present
-        if "```json" in content:
-            content = re.sub(r"^.*?```json\s*", "", content)
-        if "```" in content:
-            content = re.sub(r"\s*```.*$", "", content)
-        content = content.strip()
-        if not content:
-            return LogicalPropertyGraph(nodes=[], edges=[])
+        if content.startswith("```json") and content.endswith("```"):
+            content = content[7:-3].strip()
+        elif content.startswith("```") and content.endswith("```"):
+            content = content[3:-3].strip()
         try:
             obj = json.loads(content)
         except json.JSONDecodeError:
-            return LogicalPropertyGraph(nodes=[], edges=[])
-        if isinstance(obj, dict) and ("nodes" in obj or "edges" in obj):
-            for node in obj.get("nodes", []):
-                if isinstance(node, dict):
-                    if "label" in node:
-                        node["label"] = self._to_pascal_case(str(node["label"]))
-                    # Normalize node_type to ontology: only STRUCTURE, FUNCTION, ATTRIBUTE
-                    if node.get("node_type") not in VALID_NODE_TYPES:
-                        node["node_type"] = "STRUCTURE"
-            try:
-                return LogicalPropertyGraph(**obj)
-            except (ValidationError, TypeError):
-                pass
-        return LogicalPropertyGraph(nodes=[], edges=[])
+            raise AgentOutputError(
+                "Scout returned invalid JSON. Try a more capable model or clearer domain text."
+            ) from None
+        if (
+            not isinstance(obj, dict)
+            or not isinstance(obj.get("nodes"), list)
+            or not isinstance(obj.get("edges"), list)
+        ):
+            raise AgentOutputError(
+                "Scout must return explicit nodes and edges lists. No graph was accepted."
+            )
+        if not obj["nodes"]:
+            raise AgentOutputError(
+                "Scout found no usable concepts. Describe the domain and its mechanisms more precisely."
+            )
+        for node in obj["nodes"]:
+            if not isinstance(node, dict) or node.get("node_type") not in VALID_NODE_TYPES:
+                raise AgentOutputError(
+                    "Scout omitted or invented an ontology type. No type was substituted; review the model output."
+                )
+            if not isinstance(node.get("label"), str) or not node["label"].strip():
+                raise AgentOutputError("Scout returned an empty or invalid concept label.")
+            node["label"] = self._to_pascal_case(node["label"])
+        try:
+            graph = LogicalPropertyGraph.model_validate(obj, strict=True)
+        except (ValidationError, TypeError):
+            raise AgentOutputError(
+                "Scout returned graph fields that do not match the required types."
+            ) from None
+        ids = [node.id for node in graph.nodes]
+        if any(not node_id.strip() for node_id in ids) or len(ids) != len(set(ids)):
+            raise AgentOutputError("Scout returned empty or duplicate concept identifiers.")
+        for edge in graph.edges:
+            if edge.source not in ids or edge.target not in ids:
+                raise AgentOutputError("Scout returned a relation pointing to an unknown concept.")
+            if not edge.relation.strip():
+                raise AgentOutputError("Scout returned a relation without a label.")
+        return graph

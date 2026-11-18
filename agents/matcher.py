@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from agents.base import BaseAgent
 from core.ontology import ALIGNMENT_RULES, POLYMORPHISM_RULE
 from core.schema import AnalogyMapping, LogicalPropertyGraph
+from core.structure import assess_structure
 
 # Try autogen imports; fail at runtime if not installed
 try:
@@ -166,7 +167,10 @@ class Matcher(BaseAgent):
             return "{}"
 
         content = await asyncio.to_thread(_run_chat)
-        return self._parse_mapping_response(content, id_a="graph_a", id_b="graph_b")
+        mapping = self._parse_mapping_response(content, id_a="graph_a", id_b="graph_b")
+        assessment = assess_structure(mapping, graph_a, graph_b)
+        mapping.properties["structure_assessment"] = assessment.model_dump()
+        return mapping
 
     def _parse_input(self, data: Any) -> tuple[LogicalPropertyGraph, LogicalPropertyGraph]:
         """Extract (graph_a, graph_b) from pipeline input.

@@ -147,9 +147,9 @@ def test_ontology_alignment_missing_node_ids(
         explanation="Missing ids.",
     )
     ok, issues = check_ontology_alignment(mapping, graph_a, graph_b)
-    # Only a2->b2 is checked; a2 and b2 are both FUNCTION, so alignment is valid.
-    assert ok is True
-    assert issues == []
+    assert ok is False
+    assert len(issues) == 2
+    assert all("Unknown node" in issue for issue in issues)
 
 
 def test_ontology_alignment_missing_id_plus_mismatch(
@@ -169,8 +169,8 @@ def test_ontology_alignment_missing_id_plus_mismatch(
     )
     ok, issues = check_ontology_alignment(mapping, graph_a, graph_b)
     assert ok is False
-    assert len(issues) == 1
-    assert "a1" in issues[0] and "b3" in issues[0]
+    assert len(issues) == 2
+    assert "a1" in issues[1] and "b3" in issues[1]
 
 
 # ---------------------------------------------------------------------------
@@ -220,3 +220,23 @@ def test_node_match_ontology_optional() -> None:
     m = NodeMatch(source_id="a1", target_id="b1", reasoning="ok")
     assert m.source_ontology is None
     assert m.target_ontology is None
+
+
+def test_empty_mapping_is_rejected(
+    graph_same_types: tuple[LogicalPropertyGraph, LogicalPropertyGraph],
+) -> None:
+    mapping = AnalogyMapping(graph_a_id="a", graph_b_id="b")
+    ok, issues = check_ontology_alignment(mapping, *graph_same_types)
+    assert not ok
+    assert "Empty mapping" in issues[0]
+
+
+def test_duplicate_node_ids_are_rejected(
+    graph_same_types: tuple[LogicalPropertyGraph, LogicalPropertyGraph],
+    mapping_valid_alignment: AnalogyMapping,
+) -> None:
+    graph_a, graph_b = graph_same_types
+    graph_a.nodes.append(graph_a.nodes[0])
+    ok, issues = check_ontology_alignment(mapping_valid_alignment, graph_a, graph_b)
+    assert not ok
+    assert any("Duplicate node IDs" in issue for issue in issues)

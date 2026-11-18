@@ -10,7 +10,10 @@ NodeMatch.source_ontology/target_ontology.
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from core.evidence import EvidenceNote
+from core.references import ReferenceMetadata
 
 # Triple-Layer Ontology: only these node types are valid for alignment.
 NodeTypeLiteral = Literal["STRUCTURE", "FUNCTION", "ATTRIBUTE"]
@@ -138,6 +141,51 @@ class ActionPlan(BaseModel):
     )
 
 
+class ExperimentProposal(BaseModel):
+    """A proposed test, never a claim that an experiment has been performed."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+    hypothesis: str
+    mechanism: str
+    null_hypothesis: str
+    prediction: str
+    independent_variable: str
+    dependent_variable: str
+    measurement_unit: str
+    control_condition: str
+    procedure: list[str] = Field(min_length=1)
+    falsification_criterion: str
+    assumptions: list[str] = Field(min_length=1)
+    confounders: list[str] = Field(min_length=1)
+    analysis_plan: str
+    status: Literal["proposed"] = "proposed"
+
+    @field_validator(
+        "hypothesis",
+        "mechanism",
+        "null_hypothesis",
+        "prediction",
+        "independent_variable",
+        "dependent_variable",
+        "measurement_unit",
+        "control_condition",
+        "falsification_criterion",
+        "analysis_plan",
+    )
+    @classmethod
+    def nonempty_text(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Experiment fields must contain text.")
+        return value.strip()
+
+    @field_validator("procedure", "assumptions", "confounders")
+    @classmethod
+    def nonempty_items(cls, value: list[str]) -> list[str]:
+        if any(not item.strip() for item in value):
+            raise ValueError("Experiment lists must contain nonempty items.")
+        return [item.strip() for item in value]
+
+
 class ResearchReport(BaseModel):
     """Synthesis report (Architect output).
 
@@ -153,6 +201,9 @@ class ResearchReport(BaseModel):
         default_factory=ActionPlan,
         description="Engineering action plan for implementation.",
     )
+    evidence_notes: list[EvidenceNote] = Field(default_factory=list)
+    references: list[ReferenceMetadata] = Field(default_factory=list)
+    experiment_proposal: ExperimentProposal | None = None
     sources: list[str] = Field(
         default_factory=list,
         description="List of source URLs collected during research.",
@@ -162,6 +213,16 @@ class ResearchReport(BaseModel):
         description="Original search query (domains or problem) entered by the user.",
     )
     properties: dict[str, Any] = Field(default_factory=dict, description="Optional metadata.")
+
+    @model_validator(mode="after")
+    def evidence_links_exist(self) -> "ResearchReport":
+        dois = {reference.doi for reference in self.references}
+        for note in self.evidence_notes:
+            if note.claim not in self.findings or note.doi not in dois:
+                raise ValueError(
+                    "Evidence must link an existing finding to an attached DOI reference."
+                )
+        return self
 
 
 class MemoryMetadata(BaseModel):

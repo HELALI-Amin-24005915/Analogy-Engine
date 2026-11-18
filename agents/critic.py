@@ -11,7 +11,7 @@ import json
 import re
 from typing import Any
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from agents.base import BaseAgent
 from core.schema import AnalogyMapping, ValidatedHypothesis
@@ -21,6 +21,15 @@ try:
     import autogen
 except ImportError:  # pragma: no cover - import-time fallback
     autogen = None
+
+
+class CriticVerdict(BaseModel):
+    """Require explicit, correctly typed verdicts; never coerce strings to booleans."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+    is_consistent: bool
+    issues: list[str]
+    confidence: float = Field(ge=0.0, le=1.0, allow_inf_nan=False)
 
 
 CRITIC_SYSTEM_PROMPT = """You are the Critic. Your mission is to evaluate the logical consistency
@@ -149,7 +158,7 @@ class Critic(BaseAgent):
         # Default hypothesis if anything goes wrong
         fallback = ValidatedHypothesis(
             mapping=mapping,
-            is_consistent=True,
+            is_consistent=False,
             issues=["Critic failed to parse or validate response."],
             confidence=0.0,
             properties={"fallback": True},
@@ -178,17 +187,23 @@ class Critic(BaseAgent):
         if not isinstance(obj, dict):
             return fallback
 
-        # Extract fields with safe defaults
         try:
-            is_consistent = bool(obj.get("is_consistent", True))
-            issues_raw = obj.get("issues", [])
-            if not isinstance(issues_raw, list):
-                issues = [str(issues_raw)]
-            else:
-                issues = [str(it) for it in issues_raw]
-            confidence = float(obj.get("confidence", 0.0))
-        except (TypeError, ValueError, ValidationError):  # pragma: no cover - defensive
+            verdict = CriticVerdict.model_validate(obj)
+        except ValidationError:
             return fallback
+        is_consistent = verdict.is_consistent
+        issues = verdict.issues.copy()
+        confidence = verdict.confidence
+        if not mapping.node_matches:
+            is_consistent = False
+            issues.append("Empty mapping: no correspondence can be verified.")
+            confidence = 0.0
+
+        structure = mapping.properties.get("structure_assessment")
+        if isinstance(structure, dict) and structure.get("valid") is False:
+            is_consistent = False
+            confidence = 0.0
+            issues.extend(str(issue) for issue in structure.get("issues", []))
 
         # Programmatic reinforcement: reject on categorical mismatch if source_ontology != target_ontology
         for i, match in enumerate(mapping.node_matches):

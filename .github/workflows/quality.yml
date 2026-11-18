@@ -38,6 +38,9 @@ jobs:
       - name: Ruff check
         run: ruff check .
 
+      - name: Tests
+        run: python -m pytest -q
+
       - name: MyPy
         run: mypy .
 

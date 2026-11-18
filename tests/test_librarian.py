@@ -116,3 +116,57 @@ def test_get_all_reports_returns_tuples_of_report_metadata_and_id(
         assert rid == doc_id
         assert report.input_query == "source | target"
         assert report.hypothesis.confidence == 0.9
+
+
+def test_store_report_returns_inserted_identifier(sample_report_dict: dict[str, Any]) -> None:
+    from agents.librarian import Librarian
+
+    lib = object.__new__(Librarian)
+    collection = MagicMock()
+    lib._collection = collection
+    expected = ObjectId()
+    collection.insert_one.return_value.inserted_id = expected
+    assert lib.store_report(ResearchReport.model_validate(sample_report_dict)) == expected
+    stored = collection.insert_one.call_args.args[0]
+    assert stored["report"]["summary"] == "Test summary"
+
+
+def test_reference_update_uses_previous_version_and_changes_only_references() -> None:
+    from agents.librarian import Librarian
+    from core.references import ReferenceMetadata
+
+    lib = object.__new__(Librarian)
+    collection = MagicMock()
+    lib._collection = collection
+    reference = ReferenceMetadata(
+        doi="10.1234/test",
+        title="Test paper",
+        authors=[],
+        retrieved_at="2026-11-18T12:00:00Z",  # type: ignore[arg-type]
+    )
+    doc_id = ObjectId()
+    collection.update_one.return_value.matched_count = 1
+    assert lib.save_references(doc_id, [reference], [reference])
+    query, update = collection.update_one.call_args.args
+    assert query["_id"] == doc_id
+    assert query["report.references"] == [reference.model_dump(mode="json")]
+    assert query["report.evidence_notes"] == {
+        "$not": {"$elemMatch": {"doi": {"$nin": [reference.doi]}}}
+    }
+    assert set(update["$set"]) == {"report.references"}
+    assert "upsert" not in collection.update_one.call_args.kwargs
+
+
+def test_reference_update_detects_missing_or_changed_report() -> None:
+    from agents.librarian import Librarian
+
+    lib = object.__new__(Librarian)
+    collection = MagicMock()
+    lib._collection = collection
+    collection.update_one.return_value.matched_count = 0
+    assert not lib.save_references(ObjectId(), [], [])
+    query = collection.update_one.call_args.args[0]
+    assert query["$or"] == [
+        {"report.references": []},
+        {"report.references": {"$exists": False}},
+    ]

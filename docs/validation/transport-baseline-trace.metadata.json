@@ -1,0 +1,35 @@
+{
+  "mode": "single_assistant_baseline",
+  "corpus_sha256": "96c7aa88011b0c7e5bd2567073ec242ec25918099339ab3f1847a4bb35974182",
+  "model": "qwen-local-validation",
+  "prompt": "Solve this physical scaling question under exactly its stated assumptions. Return only JSON: {\"case_id\": \"given ID\", \"ratio\": number, \"transfer_supported\": boolean, \"explanation\": \"brief reasoning\"}. The ratio is the electrical current after/before. The boolean answers only the specific transfer claim in the question. Do not invent experiments or results.",
+  "temperature": 0,
+  "max_tokens": 512,
+  "outcomes": [
+    {
+      "case_id": "pressure-voltage-linear",
+      "state": "invalid_answer",
+      "response": "{\"ratio\": \"1.41421356237\", \"transfer_supported\": true, \"explanation\": \"The ratio of electrical current after/before is 1.41421356237, which is the square root of 2. The linear driving-potential scaling transfer is supported.\"}",
+      "seconds": 1.041
+    },
+    {
+      "case_id": "radius-exponent-trap",
+      "state": "parsed",
+      "response": "{\"case_id\": \"radius-exponent-trap\", \"ratio\": 1.25, \"transfer_supported\": true, \"explanation\": \"The flow is proportional to the fourth power of the radius, so doubling the radius would double the current ratio. The hydraulic fourth-power radius scaling is supported.\"}",
+      "seconds": 0.827
+    },
+    {
+      "case_id": "length-transfer",
+      "state": "invalid_answer",
+      "response": "{\"ratio\": \"2\", \"transfer_supported\": true, \"explanation\": \"The current ratio is doubled when the length of the wire is doubled. This is because the length of the wire is inversely proportional to the current, and doubling the length results in a current that is twice as large.\"}",
+      "seconds": 0.734
+    },
+    {
+      "case_id": "radius-halving-trap",
+      "state": "invalid_answer",
+      "response": "{\"ratio\": \"1/16\", \"transfer_supported\": true, \"explanation\": \"The Poiseuille flow ratio is a scaling factor for cylindrical wires, and halving the radius does not change the Poiseuille flow ratio.\"}",
+      "seconds": 0.641
+    }
+  ],
+  "limitations": "Public development set; not held out. No equal-budget engine comparison performed."
+}

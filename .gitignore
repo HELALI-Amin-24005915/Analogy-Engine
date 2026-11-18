@@ -34,3 +34,7 @@ logs/
 data/temp/
 docs/DEMO_VIDEO_SCRIPT.md
 *.tmp
+
+# Local research database
+data/*.sqlite3
+data/*.sqlite3-*

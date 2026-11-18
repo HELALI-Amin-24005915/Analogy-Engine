@@ -1,6 +1,8 @@
 # Microsoft Agent Framework & AI
-autogen>=0.2.0
+autogen==0.11.0
 openai>=1.0.0
+httpx>=0.27.0
+anthropic>=0.74.1,<1
 python-dotenv>=1.0.0
 
 # UI

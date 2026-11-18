@@ -1,0 +1,8 @@
+[
+  {
+    "case_id": "radius-exponent-trap",
+    "ratio": 1.25,
+    "transfer_supported": true,
+    "explanation": "The flow is proportional to the fourth power of the radius, so doubling the radius would double the current ratio. The hydraulic fourth-power radius scaling is supported."
+  }
+]

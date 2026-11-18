@@ -1,0 +1,53 @@
+{
+  "version": "transport-v1",
+  "purpose": "Public development cases; not a held-out scientific discovery benchmark.",
+  "cases": [
+    {
+      "id": "pressure-voltage-linear",
+      "question": "Steady laminar Newtonian tube flow at fixed geometry and viscosity is compared with a constant-temperature ohmic resistor. Double the driving pressure or voltage. What is the electrical current ratio (after/before), and is the linear driving-potential scaling transferable?",
+      "expected_ratio": 2.0,
+      "expected_transfer": true,
+      "rationale": "Both specified fixed-resistance laws are linear in driving potential.",
+      "sources": [
+        "https://openstax.org/books/college-physics-2e/pages/12-4-viscosity-and-laminar-flow-poiseuilles-law",
+        "https://openstax.org/books/university-physics-volume-2/pages/9-4-ohms-law"
+      ]
+    },
+    {
+      "id": "radius-exponent-trap",
+      "question": "A tube under ideal Poiseuille conditions has flow proportional to radius to the fourth power. Compare a uniform cylindrical ohmic wire at fixed voltage, length, resistivity and temperature. Double the wire radius. What is its current ratio, and is copying the hydraulic fourth-power radius scaling supported?",
+      "expected_ratio": 4.0,
+      "expected_transfer": false,
+      "rationale": "Wire area grows by four; the hydraulic exponent cannot be copied.",
+      "sources": [
+        "https://openstax.org/books/college-physics-2e/pages/12-4-viscosity-and-laminar-flow-poiseuilles-law",
+        "https://openstax.org/books/university-physics-volume-2/pages/9-3-resistivity-and-resistance",
+        "https://openstax.org/books/university-physics-volume-2/pages/9-4-ohms-law"
+      ]
+    },
+    {
+      "id": "length-transfer",
+      "question": "Compare ideal Poiseuille flow and a uniform cylindrical ohmic wire. Hold driving potential, material properties, temperature and radius fixed. Double the wire length. What is its current ratio, and is the inverse-length scaling shared with the tube?",
+      "expected_ratio": 0.5,
+      "expected_transfer": true,
+      "rationale": "Both resistances grow linearly with length under the stated conditions.",
+      "sources": [
+        "https://openstax.org/books/college-physics-2e/pages/12-4-viscosity-and-laminar-flow-poiseuilles-law",
+        "https://openstax.org/books/university-physics-volume-2/pages/9-3-resistivity-and-resistance",
+        "https://openstax.org/books/university-physics-volume-2/pages/9-4-ohms-law"
+      ]
+    },
+    {
+      "id": "radius-halving-trap",
+      "question": "For a uniform cylindrical ohmic wire, hold voltage, length, resistivity and temperature fixed and halve the radius. What is the current ratio, and is using the Poiseuille flow ratio of one sixteenth supported?",
+      "expected_ratio": 0.25,
+      "expected_transfer": false,
+      "rationale": "The electrical area factor is one quarter, not the hydraulic fourth-power factor.",
+      "sources": [
+        "https://openstax.org/books/college-physics-2e/pages/12-4-viscosity-and-laminar-flow-poiseuilles-law",
+        "https://openstax.org/books/university-physics-volume-2/pages/9-3-resistivity-and-resistance",
+        "https://openstax.org/books/university-physics-volume-2/pages/9-4-ohms-law"
+      ]
+    }
+  ]
+}

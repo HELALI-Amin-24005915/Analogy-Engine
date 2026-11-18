@@ -29,12 +29,12 @@
 
 ## Quick Access & Usage
 
-The app is **deployed live** so the jury can try it immediately (see the [Streamlit badge](#analogy-engine) or link above). The UI implements a **Hot-Swap** logic (in `app.py`) so you can use it in two ways:
+The link above refers to the original hosted demo. Deployment has not been revalidated to include the repository enhancements described here. The UI implements a **Hot-Swap** logic (in `app.py`) so you can use it in two ways:
 
 | Mode | Description |
 |------|-------------|
 | **Demo Mode (default)** | The app opens in **Archive Mode** by default. You can browse pre-generated scientific analogies and explore the knowledge base **without any API key**. Ideal for a quick look and for evaluators who do not have Azure OpenAI credentials. |
-| **Live Mode** | To generate **new** analogies in real time, enter your **Azure OpenAI** credentials in the sidebar (API key, endpoint, deployment). Once validated, Live mode activates instantly and unlocks Dual Domain and Researcher generation. |
+| **Live Mode** | Select Azure, an OpenAI-compatible API, Anthropic, Gemini or a local server in the sidebar. Provide the exact model name and connection settings. Use **Test connection** before generation. |
 
 No need to clone or configure anything to explore the demo; use the live link above. For architecture details, see [System Architecture](#system-architecture). UI screenshots are in the [Screenshots (UI)](#screenshots-ui) section.
 
@@ -47,9 +47,9 @@ No need to clone or configure anything to explore the demo; use the live link ab
 | **Dual Domain Mode** | Compare two domains you define (source + target) |
 | **Researcher Mode** | Describe a problem; the AI suggests a source domain and runs the analysis |
 | **Engineering Action Plan** | Transferable mechanisms, technical roadmap, metrics, and pitfalls |
-| **Knowledge Base** | MongoDB storage for reports; browse history |
+| **Knowledge Base** | SQLite locally or optional MongoDB; browse reports and similar graph mechanisms |
 | **Sources** | Collect links via DuckDuckGo with academic / R&D filters |
-| **Export** | Download reports as Markdown and PDF |
+| **Export** | Markdown, PDF, PNG graph and verifiable JSON research records |
 
 ---
 
@@ -62,10 +62,8 @@ The application opens by default in **Archive/Demo Mode**, allowing you to explo
 ### Launch Demo Mode
 
 1. Clone the repository and install dependencies (see below).
-2. Configure only MongoDB in `.env`:
-   ```bash
-   MONGODB_URI="mongodb+srv://..."
-   ```
+2. Leave `MONGODB_URI` unset or empty to use local SQLite. For optional MongoDB
+   storage, configure its URI in `.env`.
 3. Launch the application:
    ```bash
    streamlit run app.py
@@ -74,13 +72,15 @@ The application opens by default in **Archive/Demo Mode**, allowing you to explo
 
 ### Switch to Live Mode
 
-To generate new analogies, enter your Azure OpenAI credentials in the sidebar:
+Select your protocol, enter the exact model name, and configure its connection:
 
-- **API Key**: Your Azure OpenAI key
-- **Endpoint**: Your Azure resource URL (e.g. `https://xxx.openai.azure.com/`)
-- **Recommended model**: GPT-4o
+- **azure**: key, resource endpoint and deployment name.
+- **openai**: key and compatible base URL, usually including `/v1`.
+- **anthropic** / **gemini**: key and model; leave the endpoint empty for the official API.
+- **local**: server URL and installed model name; a key is optional.
 
-Once validated, Live mode activates instantly and unlocks generation features.
+Use **Test connection**, then compare two domains. A successful connection verifies
+chat transport, not scientific quality. See the [French hands-on guide](docs/PRISE_EN_MAIN.md).
 
 ---
 
@@ -380,3 +380,167 @@ You may freely use, modify, and distribute this software under the terms of the 
 Project developed for the **[Microsoft AI Dev Days Hackathon](https://innovationstudio.microsoft.com/hackathons/ai-dev-days/)** (Microsoft Innovation Studio).
 
 Repository: [github.com/HELALI-Amin-24005915/Analogy-Engine](https://github.com/HELALI-Amin-24005915/Analogy-Engine)
+
+## Additional model connections
+
+The sidebar now supports Azure, OpenAI-compatible APIs and local servers. Set
+protocol, base URL, exact model name and API key (optional for local servers).
+For Ollama use `http://localhost:11434/v1`; for LM Studio use the address
+displayed by its running server, including `/v1`. Localhost is the machine
+running Streamlit, not the browser. Anthropic has a native adapter. Gemini uses Google's official compatibility
+endpoint. Other non-compatible APIs need an adapter or compatible gateway; a key
+alone does not identify a protocol.
+
+Environment alternatives are documented in `.env.example`. Scientific findings,
+remaining limitations and research references are in
+[the scientific roadmap](docs/SCIENTIFIC_ROADMAP.md).
+
+The Python API requires two domain texts:
+`run_pipeline(source_text, target_text=target_text)`.
+
+Use **Test connection** in the sidebar to send a small inference request before
+starting research. This can consume provider quota and verifies chat connectivity
+only. Provider error bodies are hidden; local HTTP integration tests cover the
+connection probe and the actual AutoGen client.
+
+### Verifiable research records
+
+Reports with stored graphs can be downloaded as JSON using **Download verifiable
+research record**. The export includes report content, graph inputs to structural
+checks, the recomputed assessment and available model/prompt provenance. Arbitrary
+metadata and connection configuration are excluded. Review research text before
+sharing it. Older reports do not acquire invented historical provenance.
+
+Check a downloaded record offline, without model or database access:
+
+```bash
+python -m scripts.verify_research_record path/to/record.json
+```
+
+The verifier checks a SHA-256 digest and recomputes directed relation preservation.
+The digest detects accidental changes; it does not authenticate the author. This
+is an audit of graph checks, not an experimental validation or an exact replay of
+the original model generation.
+
+### Testable experiment proposals
+
+Newly generated reports request a structured experiment proposal: null hypothesis,
+measurable prediction, variables and units, control, procedure, refutation criteria,
+assumptions, confounders and analysis plan. Proposals appear in the UI and exports.
+They remain **proposed**, with no fabricated experimental results. Incomplete
+proposals are flagged, and rejected analogies do not receive accepted proposals.
+Older reports remain readable without a proposal. Specialist review is required
+before conducting an experiment; the application does not execute experiments.
+
+### Publication metadata by DOI
+
+Open **Publication metadata by DOI** on a report to look up a bare DOI or doi.org
+URL in Crossref. The lookup retrieves title, authors, publisher, publication year
+when available, and lookup time. It only contacts the fixed Crossref API and does
+not visit user-supplied websites. Crossref metadata confirms a registry record,
+not whether an article supports a claim or whether its findings remain valid.
+
+References added to stored reports are saved back to MongoDB and included in
+JSON, Markdown and PDF downloads. Unsaved examples retain additions only in the
+current session. If another session changes the bibliography, reopen the report
+before retrying; the application does not overwrite the concurrent change.
+A Crossref miss can also mean the DOI belongs to another registry. Network and
+quota errors are shown separately from missing records.
+
+### Anthropic and Gemini
+
+Select **anthropic** for Claude's native Messages API, or **gemini** for Google's
+official OpenAI-compatible endpoint. Provide a key and an exact model name
+available to your account. Leave the endpoint empty to use the official address;
+an explicit address overrides it. Never infer a provider from the shape of a key.
+
+The Anthropic SDK is included in requirements. The classic AutoGen version is
+pinned to the installed, tested 0.11.0 API to avoid an unverified major migration.
+HTTP tests cover both the native Anthropic connection probe and AutoGen adapter.
+These are simulated responses; live provider credentials are still needed for
+account-specific validation. The connection probe does not prove scientific quality.
+
+Provider references: [Google compatibility API](https://ai.google.dev/gemini-api/docs/openai)
+and [AG2 classic provider configuration](https://github.com/ag2ai/ag2-classic/blob/main/website/docs/user-guide/basic-concepts/llm-configuration.mdx).
+
+### Local persistence without MongoDB
+
+When `MONGODB_URI` is empty, reports are saved in SQLite at
+`data/analogy-engine.sqlite3` (override with `LOCAL_DB_PATH`). This database is
+ignored by Git. It persists across application restarts on the same machine.
+Back up the file to preserve your research. Hosted environments with ephemeral
+filesystems need persistent storage or MongoDB; local SQLite is not shared
+between machines. A configured MongoDB outage is reported rather than silently
+switching to an empty local database. The sidebar shows the active storage type.
+
+Real SQLite tests cover reopening reports, references, stale writers and deletion.
+The Streamlit test runner also starts the interface without MongoDB or API keys.
+External bibliographic searches still require network access.
+
+### Observed local-model execution
+
+A real CPU run using llama.cpp and Qwen2.5-0.5B-Instruct Q4_K_M completed without
+an API key. Connection and end-to-end execution worked; the model failed to
+produce a usable mapping, and the report correctly retained a rejection with
+no accepted experiment. This is a negative scientific candidate result, not a
+model-quality endorsement. Runtime configuration, file hashes, timing and the
+verifiable output are recorded in [the local validation report](docs/validation/LOCAL_MODEL_RUN.md).
+The temporary server was stopped after testing; no system service was installed.
+
+### Quantitative development benchmark
+
+[Transport v1](benchmarks/README.md) provides four fixed quantitative cases,
+including false transfers of hydraulic radius scaling to electrical conductors.
+Collect a single-assistant baseline with `python -m scripts.run_benchmark --output
+/tmp/predictions.json`, then score it offline with `python -m
+scripts.score_benchmark /tmp/predictions.json`. Collection uses provider quota.
+Missing or malformed answers count as failures. References are withheld from the
+model prompt, and answers are scored by explicit numbers and booleans, not LLM
+self-grading. The public development set does not establish scientific discovery
+or an advantage over a budget-matched baseline. A real local run and its failures
+are retained in `docs/validation`.
+
+### Explicit extraction failures
+
+The Scout rejects missing/unknown ontology types rather than guessing STRUCTURE.
+Malformed or empty graphs, duplicate IDs, dangling edges and empty labels stop the
+analysis with a clear extraction error. An HTTP integration test confirms no
+further agent requests occur after an invalid first extraction. These checks
+validate the data contract, not the scientific truth of a well-formed graph.
+
+### Evidence reviews for individual findings
+
+Attach a publication by DOI, then open **Review evidence for findings**. Select a
+finding and reference, paste a source passage you have read, copy an exact excerpt,
+and record its page/section and your assessment: supports, contradicts or uncertain.
+The application verifies that the excerpt occurs in the supplied passage; it does
+not independently authenticate that passage or validate the scientific inference.
+
+Reviews retain their user-supplied provenance, including contradictions, in storage
+and exports. They do not automatically change a reference's `not_assessed` status.
+Stale edits are rejected, and a referenced publication cannot be removed while
+attached reviews would become orphaned. Older reports start with no reviews.
+
+### Report-specific graph images
+
+Web views and exports render graphs in memory from the current report's trace.
+They never reuse `assets/maps/last_analogy_graph.png`. Missing or invalid traces
+produce no image. The graph displays relation labels and can be downloaded as PNG.
+PDF exports embed that report's image. Markdown embeds a self-contained PNG data
+URL; some Markdown hosts block data URLs, so use the separate PNG download there.
+The explicit `draw_analogy` file export remains available for command-line use.
+
+### Search saved mechanisms by structure
+
+On a report with graph traces, open **Find similar mechanisms in saved reports**
+and select the source or target trace. Retrieval compares typed directed relations,
+node degree patterns and two-step paths, ignoring node names and IDs. Each saved
+report contributes its best matching trace; the current report is excluded.
+
+Results show a multiset Jaccard feature-overlap score, the matched trace and the
+previous Critic verdict. Rejected candidates remain visible as rejected, which can
+help inspect past dead ends. Open a result directly to inspect its report.
+This is an explainable retrieval heuristic, not an isomorphism proof, a calibrated
+probability or evidence that the transfer works. Relation synonyms are not inferred;
+feature collisions and poor extracted graphs can still produce misleading matches.
+The V1 scans loaded reports; it does not yet use a persistent search index.

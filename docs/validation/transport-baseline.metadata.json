@@ -1,0 +1,31 @@
+{
+  "mode": "single_assistant_baseline",
+  "corpus_sha256": "96c7aa88011b0c7e5bd2567073ec242ec25918099339ab3f1847a4bb35974182",
+  "model": "qwen-local-validation",
+  "prompt": "Solve this physical scaling question under exactly its stated assumptions. Return only JSON: {\"case_id\": \"given ID\", \"ratio\": number, \"transfer_supported\": boolean, \"explanation\": \"brief reasoning\"}. The ratio is the electrical current after/before. The boolean answers only the specific transfer claim in the question. Do not invent experiments or results.",
+  "temperature": 0,
+  "max_tokens": 512,
+  "outcomes": [
+    {
+      "case_id": "pressure-voltage-linear",
+      "state": "invalid_answer",
+      "seconds": 1.188
+    },
+    {
+      "case_id": "radius-exponent-trap",
+      "state": "invalid_answer",
+      "seconds": 1.745
+    },
+    {
+      "case_id": "length-transfer",
+      "state": "invalid_answer",
+      "seconds": 0.941
+    },
+    {
+      "case_id": "radius-halving-trap",
+      "state": "invalid_answer",
+      "seconds": 0.794
+    }
+  ],
+  "limitations": "Public development set; not held out. No equal-budget engine comparison performed."
+}

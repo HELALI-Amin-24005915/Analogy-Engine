@@ -14,6 +14,10 @@ from abc import ABC, abstractmethod
 from typing import Any
 
 
+class AgentOutputError(ValueError):
+    """Invalid generated data; safe to display without raw provider responses."""
+
+
 class BaseAgent(ABC):
     """
     Abstract base class for all pipeline agents (filters).

@@ -3,31 +3,45 @@ Visualize an analogy mapping: two graphs side-by-side with matched nodes
 highlighted and dashed lines showing the isomorphism.
 """
 
+from io import BytesIO
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
-import matplotlib.pyplot as plt
 import networkx as nx
 import numpy as np
+from matplotlib import colormaps
+from matplotlib.figure import Figure
 from matplotlib.patches import ConnectionPatch
 
 from core.schema import LogicalPropertyGraph, ResearchReport
 
+_RENDER_LOCK = Lock()
 
-def draw_analogy(report: ResearchReport, output_path: str = "assets/analogy_map.png") -> None:
-    """
-    Draw Graph A and Graph B in two subplots, highlight matching nodes with
-    the same color, and draw dashed lines between matched nodes across plots.
 
-    Expects report.properties to contain "graph_a" and "graph_b" (model_dump
-    of LogicalPropertyGraph) when graphs were attached by the caller.
-    """
+def render_analogy_png(report: ResearchReport) -> bytes | None:
+    """Render only this report's graph trace, never a shared file or prior image."""
+    with _RENDER_LOCK:
+        try:
+            return _render_analogy_png(report)
+        except ValueError:
+            return None
+
+
+def _render_analogy_png(report: ResearchReport) -> bytes | None:
     graph_a_data = report.properties.get("graph_a")
     graph_b_data = report.properties.get("graph_b")
     if not graph_a_data or not graph_b_data:
-        return
+        return None
     graph_a = LogicalPropertyGraph.model_validate(graph_a_data)
     graph_b = LogicalPropertyGraph.model_validate(graph_b_data)
+
+    for graph in (graph_a, graph_b):
+        ids = [node.id for node in graph.nodes]
+        if len(ids) != len(set(ids)) or any(
+            edge.source not in ids or edge.target not in ids for edge in graph.edges
+        ):
+            return None
 
     mapping = report.hypothesis.mapping
     node_matches = mapping.node_matches
@@ -46,17 +60,18 @@ def draw_analogy(report: ResearchReport, output_path: str = "assets/analogy_map.
         G_b.add_edge(e.source, e.target, relation=e.relation)
 
     if G_a.number_of_nodes() == 0 and G_b.number_of_nodes() == 0:
-        return
+        return None
 
     # Layouts
     pos_a = nx.spring_layout(G_a, seed=42) if G_a.number_of_nodes() else {}
     pos_b = nx.spring_layout(G_b, seed=42) if G_b.number_of_nodes() else {}
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 6))
+    fig = Figure(figsize=(12, 6))
+    ax1, ax2 = fig.subplots(1, 2)
 
     # Colors for matched pairs (cycle through colormap)
     n_matches = max(len(node_matches), 1)
-    cmap = plt.get_cmap("tab10")
+    cmap = colormaps["tab10"]
     colors = cmap(np.linspace(0.0, 1.0, n_matches, endpoint=False))
     match_color_by_source = {m.source_id: colors[i] for i, m in enumerate(node_matches)}
     match_color_by_target = {m.target_id: colors[i] for i, m in enumerate(node_matches)}
@@ -71,6 +86,13 @@ def draw_analogy(report: ResearchReport, output_path: str = "assets/analogy_map.
         nx.draw_networkx_edges(G_a, pos_a, ax=ax1, arrows=True, arrowsize=15)
         labels_a = {n: G_a.nodes[n].get("label", n) for n in G_a.nodes()}
         nx.draw_networkx_labels(G_a, pos_a, labels_a, ax=ax1, font_size=8)
+        nx.draw_networkx_edge_labels(
+            G_a,
+            pos_a,
+            nx.get_edge_attributes(G_a, "relation"),
+            ax=ax1,
+            font_size=7,
+        )
     ax1.set_title("Graph A (Source)")
     ax1.axis("off")
 
@@ -79,6 +101,13 @@ def draw_analogy(report: ResearchReport, output_path: str = "assets/analogy_map.
         nx.draw_networkx_edges(G_b, pos_b, ax=ax2, arrows=True, arrowsize=15)
         labels_b = {n: G_b.nodes[n].get("label", n) for n in G_b.nodes()}
         nx.draw_networkx_labels(G_b, pos_b, labels_b, ax=ax2, font_size=8)
+        nx.draw_networkx_edge_labels(
+            G_b,
+            pos_b,
+            nx.get_edge_attributes(G_b, "relation"),
+            ax=ax2,
+            font_size=7,
+        )
     ax2.set_title("Graph B (Target)")
     ax2.axis("off")
 
@@ -99,8 +128,17 @@ def draw_analogy(report: ResearchReport, output_path: str = "assets/analogy_map.
         )
         fig.add_artist(conn)
 
-    plt.tight_layout()
+    fig.tight_layout()
+    output = BytesIO()
+    fig.savefig(output, format="png", dpi=150, bbox_inches="tight")
+    return output.getvalue()
+
+
+def draw_analogy(report: ResearchReport, output_path: str = "assets/analogy_map.png") -> None:
+    """Explicit file export for command-line users; web views render in memory."""
+    data = render_analogy_png(report)
+    if data is None:
+        return
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
-    plt.savefig(out, dpi=150, bbox_inches="tight")
-    plt.close()
+    out.write_bytes(data)

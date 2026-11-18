@@ -12,9 +12,11 @@ import json
 import re
 from typing import Any
 
+from pydantic import ValidationError
+
 from agents.base import BaseAgent
 from core.ontology import SIGNAL_STATE_AND_DECOUPLING
-from core.schema import ActionPlan, ResearchReport, ValidatedHypothesis
+from core.schema import ActionPlan, ExperimentProposal, ResearchReport, ValidatedHypothesis
 
 try:
     import autogen
@@ -57,6 +59,17 @@ technical terms (e.g. "gradient descent", "distributed ledger", "API rate limiti
    - **key_metrics_to_track**: KPIs to measure success (e.g. "latency p99", "throughput").
    - **potential_pitfalls**: Technical risks (e.g. "oscillation in feedback loop").
 
+4. **Experiment proposal**: Include a complete experiment_proposal object.
+   Explicitly distinguish a proposed analogy-derived hypothesis from observations.
+   Provide hypothesis, mechanism, null_hypothesis, prediction (measurable),
+   independent_variable, dependent_variable, measurement_unit, control_condition,
+   procedure (list), falsification_criterion, assumptions (list), confounders (list),
+   analysis_plan and status="proposed". Describe replication, uncertainty, and a
+   comparison against the control in analysis_plan. Do not invent results,
+   citations, a completed experiment, statistical significance or verified novelty.
+   If the Critic rejected the mapping, set experiment_proposal to null and explain
+   the limitations rather than recommending technology transfer as established.
+
 ### SIGNAL & STATE INTEGRITY / DECOUPLING:
 """
     + "\n\n"
@@ -73,6 +86,22 @@ Return ONLY a raw JSON object (no markdown, no code blocks):
         "Concrete hypothesis or experiment suggestion..."
     ],
     "recommendation": "Expert verdict on this engineering direction.",
+    "experiment_proposal": {
+        "hypothesis": "Candidate effect of the transferred mechanism",
+        "mechanism": "Proposed causal mechanism",
+        "null_hypothesis": "No improvement against the control",
+        "prediction": "Measurable directional change under specified conditions",
+        "independent_variable": "Intervention",
+        "dependent_variable": "Measured outcome",
+        "measurement_unit": "Unit appropriate to the outcome",
+        "control_condition": "Baseline without intervention",
+        "procedure": ["Specify reproducible comparison steps"],
+        "falsification_criterion": "Observation that would contradict the prediction",
+        "assumptions": ["Condition required for transfer"],
+        "confounders": ["Alternative cause to control"],
+        "analysis_plan": "Define replication and uncertainty before collecting results",
+        "status": "proposed"
+    },
     "action_plan": {
         "transferable_mechanisms": ["Specific algorithm or logic to copy...", "..."],
         "technical_roadmap": ["Step 1: ...", "Step 2: ...", "Step 3: ..."],
@@ -272,13 +301,30 @@ class Architect(BaseAgent):
         else:
             action_plan = ActionPlan()
 
+        experiment = None
+        proposal_issue = None
+        if hypothesis.is_consistent and data.get("experiment_proposal") is not None:
+            try:
+                experiment = ExperimentProposal.model_validate(data["experiment_proposal"])
+            except ValidationError:
+                proposal_issue = (
+                    "Generated experiment proposal is incomplete or invalid; review required."
+                )
+        elif not hypothesis.is_consistent:
+            proposal_issue = (
+                "No experiment proposal accepted: the analogy was rejected by the Critic."
+            )
+        else:
+            proposal_issue = "No structured experiment proposal was generated."
+
         return ResearchReport(
             hypothesis=hypothesis,
+            experiment_proposal=experiment,
             summary=summary,
             findings=findings if findings else ["No structured findings extracted."],
             recommendation=recommendation,
             action_plan=action_plan,
-            properties={"architect_raw": data},
+            properties={"architect_raw": data, "experiment_proposal_issue": proposal_issue},
         )
 
     def _create_fallback_report(

@@ -13,6 +13,8 @@ from pymongo.collection import Collection
 from pymongo.database import Database
 
 from core.config import get_config
+from core.evidence import EvidenceNote
+from core.references import ReferenceMetadata
 from core.schema import MemoryMetadata, ResearchReport
 
 
@@ -38,7 +40,6 @@ class Librarian:
         try:
             self._client: MongoClient[Any] = MongoClient(
                 config.MONGODB_URI,
-                tlsAllowInvalidCertificates=True,
                 serverSelectionTimeoutMS=5000,
             )
         except Exception as e:
@@ -48,7 +49,7 @@ class Librarian:
         self._db: Database[Any] = self._client[self.DB_NAME]
         self._collection: Collection[Any] = self._db[self.COLLECTION_NAME]
 
-    def store_report(self, report: ResearchReport) -> None:
+    def store_report(self, report: ResearchReport) -> ObjectId:
         """
         Save a new report to MongoDB.
 
@@ -63,7 +64,71 @@ class Librarian:
             "report": report.model_dump(mode="json"),
             "metadata": metadata.model_dump(mode="json"),
         }
-        self._collection.insert_one(document)
+        doc_id = self._collection.insert_one(document).inserted_id
+        if not isinstance(doc_id, ObjectId):
+            raise RuntimeError("MongoDB did not return a report identifier.")
+        return doc_id
+
+    def save_references(
+        self,
+        doc_id: ObjectId,
+        previous: list[ReferenceMetadata],
+        updated: list[ReferenceMetadata],
+    ) -> bool:
+        """Replace only references if they have not changed since the report was read.
+
+        A false result means deletion or concurrent modification; never silently
+        overwrite another session's bibliography. Missing fields support old reports.
+        """
+        old = [reference.model_dump(mode="json") for reference in previous]
+        query: dict[str, Any] = {"_id": doc_id}
+        if old:
+            query["report.references"] = old
+        else:
+            query["$or"] = [{"report.references": []}, {"report.references": {"$exists": False}}]
+        query["report.evidence_notes"] = {
+            "$not": {"$elemMatch": {"doi": {"$nin": [reference.doi for reference in updated]}}}
+        }
+        result = self._collection.update_one(
+            query,
+            {
+                "$set": {
+                    "report.references": [
+                        reference.model_dump(mode="json") for reference in updated
+                    ],
+                }
+            },
+        )
+        return bool(result.matched_count)
+
+    def save_evidence_notes(
+        self,
+        doc_id: ObjectId,
+        previous: list[EvidenceNote],
+        updated: list[EvidenceNote],
+    ) -> bool:
+        """Save only notes, guarding against stale edits and detached references."""
+        old = [note.model_dump(mode="json") for note in previous]
+        query: dict[str, Any] = {"_id": doc_id}
+        if old:
+            query["report.evidence_notes"] = old
+        else:
+            query["$or"] = [
+                {"report.evidence_notes": []},
+                {"report.evidence_notes": {"$exists": False}},
+            ]
+        if updated:
+            query["report.findings"] = {"$all": list({note.claim for note in updated})}
+            query["report.references.doi"] = {"$all": list({note.doi for note in updated})}
+        result = self._collection.update_one(
+            query,
+            {
+                "$set": {
+                    "report.evidence_notes": [note.model_dump(mode="json") for note in updated],
+                }
+            },
+        )
+        return bool(result.matched_count)
 
     def get_all_reports(
         self,

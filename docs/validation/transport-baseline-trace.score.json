@@ -1,0 +1,32 @@
+{
+  "corpus_sha256": "96c7aa88011b0c7e5bd2567073ec242ec25918099339ab3f1847a4bb35974182",
+  "total_cases": 4,
+  "correct": 0,
+  "results": [
+    {
+      "case_id": "pressure-voltage-linear",
+      "status": "missing",
+      "numeric_correct": false,
+      "transfer_correct": false
+    },
+    {
+      "case_id": "radius-exponent-trap",
+      "status": "incorrect",
+      "numeric_correct": false,
+      "transfer_correct": false
+    },
+    {
+      "case_id": "length-transfer",
+      "status": "missing",
+      "numeric_correct": false,
+      "transfer_correct": false
+    },
+    {
+      "case_id": "radius-halving-trap",
+      "status": "missing",
+      "numeric_correct": false,
+      "transfer_correct": false
+    }
+  ],
+  "limitations": "Development arithmetic and transfer checks only; explanations require human review."
+}

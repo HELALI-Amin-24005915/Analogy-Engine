@@ -8,6 +8,8 @@ repos:
     hooks:
       - id: check-yaml
       - id: end-of-file-fixer
+        # Frozen corpus bytes are referenced by recorded evaluation hashes.
+        exclude: ^benchmarks/transport-v1\.json$
       - id: trailing-whitespace
       - id: detect-private-key
 

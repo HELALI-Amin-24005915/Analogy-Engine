@@ -64,6 +64,62 @@ Microservice architectures use circuit breakers, bulkheads, and multi-region dep
 
 ---
 
+### 5. Immune system vs cybersecurity
+
+**Source:**
+```
+The immune system uses innate barriers, adaptive memory (B and T cells), and antigen recognition. Pathogens trigger responses; antibodies neutralize threats; vaccination builds long-term immunity.
+```
+
+**Target:**
+```
+Cybersecurity uses firewalls, intrusion detection, and signature-based antivirus. Malware triggers alerts; patches neutralize vulnerabilities; zero-trust architecture limits blast radius.
+```
+
+---
+
+### 6. River delta vs data distribution
+
+**Source:**
+```
+A river delta branches into multiple channels; sediment distributes unevenly; floods reshape the landscape. Main channels carry most flow; secondary branches adapt to seasonal changes.
+```
+
+**Target:**
+```
+Content delivery networks distribute data through edge nodes; caching reduces latency; load balancers route traffic. Primary CDNs handle peak demand; secondary nodes adapt to regional patterns.
+```
+
+---
+
+### 7. Bee colony vs swarm robotics
+
+**Source:**
+```
+Honeybee colonies use waggle dances to share food location; pheromones coordinate foraging; queen pheromone regulates worker behavior. Scouts explore; workers exploit; swarm adapts to resource availability.
+```
+
+**Target:**
+```
+Swarm robotics uses local communication to share target positions; stigmergy coordinates movement; a central beacon can broadcast goals. Explorers map; harvesters collect; swarm adapts to task distribution.
+```
+
+---
+
+### 8. Compiler vs machine learning pipeline
+
+**Source:**
+```
+A compiler parses source code into an AST, optimizes intermediate representation, and generates machine code. Type checking and optimization passes transform the program; linking resolves final bindings.
+```
+
+**Target:**
+```
+A ML pipeline ingests raw data, transforms features, and trains a model. Validation and hyperparameter tuning optimize performance; deployment packages the trained model for inference.
+```
+
+---
+
 ## Researcher Mode
 
 Describe your problem or research topic in one or two sentences. The Visionary agent will suggest a source domain, then the full pipeline runs.

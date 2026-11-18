@@ -91,7 +91,7 @@ def check_ontology_alignment(
 
     Ensures each mapped pair has the same ontological type (STRUCTURE, FUNCTION, or
     ATTRIBUTE). Pairs whose source_id or target_id are missing from the graphs
-    are skipped to avoid false positives from ID mismatches.
+    are rejected because the correspondence cannot be verified.
 
     Args:
         mapping: AnalogyMapping from the Matcher (node_matches with source_id/target_id).
@@ -114,10 +114,22 @@ def check_ontology_alignment(
     nodes_a = {n.id: n for n in graph_a.nodes}
     nodes_b = {n.id: n for n in graph_b.nodes}
     issues: list[str] = []
+    if not mapping.node_matches:
+        issues.append("Empty mapping: no correspondence can be verified.")
+    for name, graph in (("source", graph_a), ("target", graph_b)):
+        ids = [node.id for node in graph.nodes]
+        if len(ids) != len(set(ids)):
+            issues.append(f"Duplicate node IDs in {name} graph.")
+        for edge in graph.edges:
+            if edge.source not in ids or edge.target not in ids:
+                issues.append(f"Dangling edge in {name} graph: {edge.source}->{edge.target}.")
     for match in mapping.node_matches:
         node_a = nodes_a.get(match.source_id)
         node_b = nodes_b.get(match.target_id)
         if node_a is None or node_b is None:
+            issues.append(
+                f"Unknown node: source_id={match.source_id}, target_id={match.target_id}."
+            )
             continue
         if node_a.node_type != node_b.node_type:
             issues.append(

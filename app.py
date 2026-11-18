@@ -5,29 +5,41 @@ Run with: streamlit run app.py
 """
 
 import asyncio
+import base64
 import contextlib
 import queue
+import sqlite3
 import sys
 import threading
 import time
-import traceback
 from collections.abc import Coroutine
 from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
 from typing import Any, TypeVar
 
 import streamlit as st
 from fpdf import FPDF
+from pymongo.errors import PyMongoError
 
-from agents import Architect, Critic, Librarian, Matcher, Scout, Visionary
+from agents import Architect, Critic, Matcher, Scout, Visionary
+from agents.base import AgentOutputError
+from agents.storage import create_librarian
 from core.config import build_llm_config, build_llm_config_from_input, get_config
+from core.connection import ConnectionCheckError, check_connection
+from core.evidence import EvidenceNote
+from core.experiments import experiment_sections
 from core.ontology import check_ontology_alignment as _check_ontology_alignment
+from core.references import ReferenceLookupError, lookup_doi
+from core.reproducibility import build_research_record, capture_provenance
+from core.retrieval import rank_saved_graphs
 from core.schema import (
     ResearchReport,
     ValidatedHypothesis,
 )
+from core.structure import assess_structure
 from data_manager import get_existing_data
-from scripts.visualize_analogy import draw_analogy
+from scripts.visualize_analogy import render_analogy_png
 
 _T = TypeVar("_T")
 
@@ -84,9 +96,14 @@ def _get_live_llm_config() -> dict[str, Any]:
     """Build LLM config from sidebar inputs if set, otherwise from .env (local)."""
     api_key = (st.session_state.get("user_api_key") or "").strip()
     endpoint = (st.session_state.get("user_endpoint") or "").strip()
-    if api_key and endpoint:
+    if endpoint or (api_key and st.session_state.get("user_provider") in {"anthropic", "gemini"}):
         deployment = st.session_state.get("user_deployment", "gpt-4o")
-        return build_llm_config_from_input(api_key, endpoint, deployment)
+        return build_llm_config_from_input(
+            api_key,
+            endpoint,
+            deployment,
+            provider=st.session_state.get("user_provider", "azure"),
+        )
     return build_llm_config()
 
 
@@ -172,13 +189,14 @@ def generate_markdown(report: ResearchReport, include_sources: bool = False) -> 
         report.summary.strip() if report.summary else "N/A",
         "",
     ]
-    graph_path = Path("assets/maps/last_analogy_graph.png")
-    if graph_path.exists():
+    image_data = render_analogy_png(report)
+    if image_data is not None:
+        encoded_image = base64.b64encode(image_data).decode("ascii")
         lines.extend(
             [
-                "### 📊 Visual Mapping",
+                "### Visual mapping",
                 "",
-                "![Analogy Mapping](assets/maps/last_analogy_graph.png)",
+                f"![Analogy mapping](data:image/png;base64,{encoded_image})",
                 "",
             ]
         )
@@ -217,6 +235,39 @@ def generate_markdown(report: ResearchReport, include_sources: bool = False) -> 
             lines.append(f"- {p}")
     else:
         lines.append("N/A")
+
+    if report.experiment_proposal is not None:
+        lines.extend(["", "## Proposed experiment", ""])
+        for label, content in experiment_sections(report.experiment_proposal):
+            lines.extend([f"### {label}", "", content, ""])
+    else:
+        lines.extend(
+            ["", "## Proposed experiment", "No structured proposal available; review required."]
+        )
+
+    if report.evidence_notes:
+        lines.extend(["", "## User-supplied evidence reviews (not independently verified)", ""])
+        for note in report.evidence_notes:
+            lines.extend(
+                [
+                    f"Finding: {note.claim}",
+                    f"DOI: {note.doi}; Location: {note.locator}",
+                    f"User assessment: {note.assessment}",
+                    "Excerpt:",
+                    note.excerpt,
+                    "Supplied context:",
+                    note.source_passage,
+                    "",
+                ]
+            )
+
+    if report.references:
+        lines.extend(["", "## Publication metadata (claim support not assessed)", ""])
+        for reference in report.references:
+            lines.append(
+                f"- {reference.title} — DOI: {reference.doi}; "
+                f"Crossref lookup: {reference.retrieved_at.isoformat()}"
+            )
 
     if include_sources and report.sources:
         lines.extend(["", "## Sources", ""])
@@ -297,14 +348,10 @@ def generate_pdf(report: ResearchReport, include_sources: bool = False) -> bytes
     _write(report.summary.strip() if report.summary else "N/A")
     pdf.ln(8)
 
-    graph_path = Path("assets/maps/last_analogy_graph.png")
-    if graph_path.exists():
-        try:
-            pdf.image(str(graph_path), x=pdf.l_margin, y=pdf.get_y(), w=160)
-            # Advance Y so Findings does not overlap (w=160mm; reserve space for scaled height)
-            pdf.ln(100)
-        except Exception:
-            pass
+    image_data = render_analogy_png(report)
+    if image_data is not None:
+        pdf.image(BytesIO(image_data), x=pdf.l_margin, w=160)
+        pdf.ln(6)
 
     _hline()
 
@@ -316,6 +363,13 @@ def generate_pdf(report: ResearchReport, include_sources: bool = False) -> bytes
         _write("N/A")
     pdf.ln(8)
     _hline()
+
+    if report.experiment_proposal is not None:
+        _section_title("Proposed experiment")
+        for label, content in experiment_sections(report.experiment_proposal):
+            _write(f"{label}: {content}")
+            pdf.ln(3)
+        _hline()
 
     _section_title("Recommendation")
     _write(report.recommendation.strip() if report.recommendation else "N/A")
@@ -372,6 +426,24 @@ def generate_pdf(report: ResearchReport, include_sources: bool = False) -> bytes
         for url in report.sources:
             _write(url)
 
+    if report.references:
+        pdf.ln(8)
+        _section_title("Publication metadata - claim support not assessed")
+        for reference in report.references:
+            _write(reference.title)
+            _write(f"DOI: {reference.doi}; Year: {reference.publication_year or 'unknown'}")
+            _write(f"Crossref lookup: {reference.retrieved_at.isoformat()}")
+            pdf.ln(4)
+
+    if report.evidence_notes:
+        _section_title("User evidence reviews - not independently verified")
+        for note in report.evidence_notes:
+            _write(f"Finding: {note.claim}")
+            _write(f"DOI: {note.doi}; Location: {note.locator}")
+            _write(f"User assessment: {note.assessment}")
+            _write(f"Excerpt: {note.excerpt}")
+            pdf.ln(4)
+
     return bytes(pdf.output())
 
 
@@ -424,7 +496,7 @@ def run_pipeline(
     matcher = Matcher(llm_config=llm_config)
     critic = Critic(llm_config=llm_config)
     architect = Architect(llm_config=llm_config)
-    librarian = Librarian()
+    librarian = create_librarian()
 
     use_queue = log_placeholder is not None and log_queue is not None
     use_milestones = milestone_placeholder is not None and milestone_queue is not None
@@ -594,6 +666,20 @@ def run_pipeline(
             if len(report.action_plan.transferable_mechanisms) > 5:
                 print(f"  ... and {len(report.action_plan.transferable_mechanisms) - 5} more")
 
+    from agents.architect import ARCHITECT_SYSTEM_PROMPT
+    from agents.critic import CRITIC_SYSTEM_PROMPT
+    from agents.matcher import MATCHER_SYSTEM_PROMPT
+    from agents.scout import SCOUT_SYSTEM_PROMPT
+
+    report.properties["provenance"] = capture_provenance(
+        llm_config,
+        {
+            "scout": SCOUT_SYSTEM_PROMPT,
+            "matcher": MATCHER_SYSTEM_PROMPT,
+            "critic": CRITIC_SYSTEM_PROMPT,
+            "architect": ARCHITECT_SYSTEM_PROMPT,
+        },
+    )
     report.properties["graph_a"] = graph_a.model_dump()
     report.properties["graph_b"] = graph_b.model_dump()
     report.input_query = f"{text_source} | {text_target}"
@@ -602,9 +688,7 @@ def run_pipeline(
     print("[Pipeline] Collecting sources...")
     report.sources = collect_sources(query, filter_academic, filter_rd, filter_noise)
     print(f"[Pipeline] Found {len(report.sources)} sources | Report stored.")
-    Path("assets/maps").mkdir(parents=True, exist_ok=True)
-    draw_analogy(report, output_path="assets/maps/last_analogy_graph.png")
-    librarian.store_report(report)
+    st.session_state[KEY_ACTIVE_REPORT_ID] = librarian.store_report(report)
     st.session_state[KEY_ACTIVE_REPORT] = report.model_dump(mode="json")
 
 
@@ -630,40 +714,47 @@ def main() -> None:
     init_session_state()
 
     try:
-        get_config()
-    except Exception as e:
+        settings = get_config()
+        librarian = create_librarian()
+        all_reports = librarian.get_all_reports()
+    except (ValueError, RuntimeError, PyMongoError, sqlite3.Error, OSError):
         st.error(
-            f"Configuration error: {e}. Set MONGODB_URI in .env. "
-            "For Live mode, provide your Azure OpenAI API key and endpoint in the sidebar."
+            "Cannot open report storage. Check MongoDB availability if configured, "
+            "or the local database path and write permissions. Connection details are hidden."
         )
         st.stop()
-
-    librarian = Librarian()
-    all_reports = librarian.get_all_reports()  # newest first
 
     with st.sidebar:
         st.markdown("### 🔬 Analogy-Engine")
         st.caption("AI Research Workbench")
+        st.caption("Storage: MongoDB" if settings.MONGODB_URI.strip() else "Storage: local SQLite")
         st.divider()
-        st.subheader("Azure OpenAI Configuration")
+        st.subheader("Model connection")
+        st.selectbox(
+            "Protocol", ["azure", "openai", "local", "anthropic", "gemini"], key="user_provider"
+        )
         st.text_input(
             "API Key",
             type="password",
             key="user_api_key",
-            help="Azure OpenAI key for Live mode.",
+            help="Optional for local servers. Kept in this session.",
         )
-        st.text_input(
-            "Endpoint URL",
-            key="user_endpoint",
-            placeholder="https://xxx.openai.azure.com/",
+        st.text_input("Endpoint URL", key="user_endpoint", placeholder="http://localhost:11434/v1")
+        st.text_input("Model / Azure deployment", value="gpt-4o", key="user_deployment")
+        st.caption(
+            "OpenAI-compatible: OpenAI, compatible gateways, Ollama or LM Studio. "
+            "Use the exact model name available to your account or server. "
+            "Anthropic/Gemini: leave endpoint blank for the official API. "
+            "Localhost refers to the machine running Streamlit."
         )
-        st.selectbox(
-            "Deployment",
-            ["gpt-4o", "gpt-4", "gpt-35-turbo"],
-            index=0,
-            key="user_deployment",
-        )
-        st.info("Recommended model: GPT-4o for optimal results")
+        if st.button("Test connection", key="test_model_connection"):
+            st.caption("Sends a small chat request to your configured model.")
+            try:
+                with st.spinner("Checking model response..."):
+                    connection_message = check_connection(_get_live_llm_config())
+                st.success(connection_message)
+            except (ConnectionCheckError, ValueError) as error:
+                st.error(str(error))
         st.divider()
         if st.button("➕ New research", use_container_width=True, key="btn_new_search"):
             for k in [
@@ -745,10 +836,20 @@ def main() -> None:
     has_endpoint = bool((st.session_state.get("user_endpoint") or "").strip())
     try:
         config = get_config()
-        has_keys_from_env = bool(config.AZURE_OPENAI_API_KEY and config.AZURE_OPENAI_ENDPOINT)
+        has_keys_from_env = bool(
+            (config.AZURE_OPENAI_API_KEY and config.AZURE_OPENAI_ENDPOINT)
+            if config.LLM_PROVIDER == "azure"
+            else (
+                (config.LLM_BASE_URL or config.LLM_PROVIDER in {"anthropic", "gemini"})
+                and (config.LLM_API_KEY or config.LLM_PROVIDER == "local")
+            )
+        )
     except Exception:
         has_keys_from_env = False
-    is_live_mode = (has_api_key and has_endpoint) or has_keys_from_env
+    is_live_mode = (
+        (has_endpoint or st.session_state.get("user_provider") in {"anthropic", "gemini"})
+        and (has_api_key or st.session_state.get("user_provider") == "local")
+    ) or has_keys_from_env
 
     active_raw = st.session_state.get(KEY_ACTIVE_REPORT)
     if active_raw is not None:
@@ -785,21 +886,91 @@ def main() -> None:
                 else:
                     st.error("Could not delete report.")
         st.divider()
-        # Redraw the graph from stored trace (graph_a, graph_b) so we don't depend on saved images
-        map_path = Path("assets/maps/last_analogy_graph.png")
-        if active_report.properties.get("graph_a") and active_report.properties.get("graph_b"):
-            Path("assets/maps").mkdir(parents=True, exist_ok=True)
-            draw_analogy(active_report, output_path=str(map_path))
-        if map_path.exists():
-            # Lire les bytes pour éviter MediaFileStorageError (référence hash obsolète après rerun)
-            with open(map_path, "rb") as f:
-                st.image(f.read(), width="stretch")
+        try:
+            report_image = render_analogy_png(active_report)
+        except ValueError:
+            report_image = None
+            st.warning("The graph trace for this report is invalid.")
+        if report_image is not None:
+            st.image(report_image, width="stretch")
+            st.download_button(
+                "Download this graph (.png)",
+                data=report_image,
+                file_name=_export_filename("png"),
+                mime="image/png",
+                key="dl_graph_png",
+            )
         else:
-            st.caption("No graph data to display for this report.")
+            st.caption("No valid graph trace is available for this report.")
+        if active_report.properties.get("graph_a") and active_report.properties.get("graph_b"):
+            from core.schema import LogicalPropertyGraph
+
+            with st.expander("Find similar mechanisms in saved reports"):
+                st.caption(
+                    "Compares typed relations, degree patterns and two-step paths. "
+                    "The overlap score is a retrieval heuristic, not evidence that a transfer works. "
+                    "Relation synonyms are not inferred."
+                )
+                query_trace = st.selectbox(
+                    "Compare this trace", ["graph_a", "graph_b"], key="retrieval_trace"
+                )
+                try:
+                    mechanism_hits = rank_saved_graphs(
+                        LogicalPropertyGraph.model_validate(active_report.properties[query_trace]),
+                        all_reports,
+                        exclude_id=active_report_id,
+                    )
+                except ValueError:
+                    mechanism_hits = []
+                if not mechanism_hits:
+                    st.caption("No comparable saved graph trace found.")
+                for hit in mechanism_hits:
+                    st.write(hit.report.summary or hit.report.input_query)
+                    st.caption(
+                        f"Feature overlap: {hit.similarity:.1%} | shared features: {hit.shared_feature_count} | trace: {hit.trace} | "
+                        f"Previous Critic verdict: {'consistent' if hit.report.hypothesis.is_consistent else 'rejected'}"
+                    )
+                    if st.button(
+                        "Open this saved candidate", key=f"open_mechanism_{hit.report_id}"
+                    ):
+                        st.session_state[KEY_ACTIVE_REPORT] = hit.report.model_dump(mode="json")
+                        st.session_state[KEY_ACTIVE_REPORT_ID] = hit.report_id
+                        st.rerun()
         st.metric(
             "Critic's Confidence Score",
             f"{active_report.hypothesis.confidence:.2f}",
         )
+        if active_report.properties.get("graph_a") and active_report.properties.get("graph_b"):
+            from core.schema import LogicalPropertyGraph
+
+            try:
+                assessment = assess_structure(
+                    active_report.hypothesis.mapping,
+                    LogicalPropertyGraph.model_validate(active_report.properties["graph_a"]),
+                    LogicalPropertyGraph.model_validate(active_report.properties["graph_b"]),
+                )
+                st.subheader("Relation checks")
+                if not assessment.valid:
+                    st.warning("The mapping has structural issues: " + "; ".join(assessment.issues))
+                else:
+                    st.write(
+                        f"Source relations covered: {assessment.covered_edges}/{assessment.source_edges}"
+                    )
+                    st.write(
+                        f"Exact directed relations preserved: {assessment.preserved_edges}/{assessment.covered_edges}"
+                    )
+                    if assessment.preservation is None:
+                        st.caption("No mapped relation is available to evaluate.")
+                    if assessment.unmatched_relations:
+                        with st.expander("Relations to verify"):
+                            for relation in assessment.unmatched_relations:
+                                st.text(relation)
+                st.caption(
+                    "Literal label comparison; synonyms can differ. This is not experimental validation. "
+                    "The Critic score is a model self-assessment, not a probability of scientific truth."
+                )
+            except ValueError:
+                st.warning("Stored graph data cannot be validated for relation checks.")
         st.divider()
         include_sources = st.checkbox(
             "Include sources in export (PDF/Markdown)",
@@ -825,7 +996,127 @@ def main() -> None:
                 mime="application/pdf",
                 key="dl_pdf",
             )
+        if active_report.properties.get("graph_a") and active_report.properties.get("graph_b"):
+            try:
+                record_json = build_research_record(active_report)
+                st.download_button(
+                    "Download verifiable research record (.json)",
+                    data=record_json,
+                    file_name=_export_filename("json"),
+                    mime="application/json",
+                    key="dl_record",
+                )
+                st.caption(
+                    "Includes research text, graphs and available model/prompt provenance. "
+                    "Review confidential content before sharing. API credentials are not included."
+                )
+            except ValueError:
+                st.warning(
+                    "This report has invalid graph data and cannot be exported as a research record."
+                )
         st.divider()
+        with st.expander("Publication metadata by DOI"):
+            st.caption(
+                "Crossref verifies bibliographic metadata only. Support for report claims is not assessed. "
+                "References are saved with stored reports and included in downloads. "
+                "For unsaved examples, additions remain in this session."
+            )
+            with st.form("reference_lookup"):
+                doi_input = st.text_input("DOI or doi.org URL", placeholder="10.1038/nature14539")
+                lookup_requested = st.form_submit_button("Look up DOI and add to this report")
+            if lookup_requested:
+                try:
+                    with st.spinner("Looking up Crossref metadata..."):
+                        reference = lookup_doi(doi_input)
+                    updated_references = [
+                        r for r in active_report.references if r.doi != reference.doi
+                    ] + [reference]
+                    if active_report_id is not None:
+                        saved = librarian.save_references(
+                            active_report_id,
+                            active_report.references,
+                            updated_references,
+                        )
+                        if not saved:
+                            st.error(
+                                "This report was changed or deleted. Reopen it from the knowledge base before adding a reference."
+                            )
+                            st.stop()
+                    active_report.references = updated_references
+                    st.session_state[KEY_ACTIVE_REPORT] = active_report.model_dump(mode="json")
+                    st.rerun()
+                except (ReferenceLookupError, ValueError) as error:
+                    st.error(str(error))
+                except (PyMongoError, sqlite3.Error):
+                    st.error(
+                        "The reference could not be saved. Check database availability and try again."
+                    )
+            for reference in active_report.references:
+                st.write(reference.title)
+                st.text(f"DOI: {reference.doi} | Year: {reference.publication_year or 'unknown'}")
+                st.caption("Metadata found in Crossref; claim support not assessed.")
+        with st.expander("Review evidence for findings"):
+            reviewed_claims = {note.claim for note in active_report.evidence_notes}
+            st.caption(
+                f"{len(reviewed_claims)}/{len(active_report.findings)} findings have user-supplied reviews. "
+                "These reviews and their source passages are not independently verified."
+            )
+            if active_report.references and active_report.findings:
+                with st.form("finding_evidence_review"):
+                    selected_claim = st.selectbox("Finding to review", active_report.findings)
+                    selected_doi = st.selectbox(
+                        "Attached publication DOI", [r.doi for r in active_report.references]
+                    )
+                    passage = st.text_area("Source passage you have read", max_chars=20000)
+                    excerpt = st.text_area("Exact excerpt from that passage", max_chars=3000)
+                    locator = st.text_input("Page, section or paragraph", max_chars=1000)
+                    note_assessment = st.selectbox(
+                        "Your assessment", ["uncertain", "supports", "contradicts"]
+                    )
+                    add_note = st.form_submit_button("Save this evidence review")
+                if add_note:
+                    try:
+                        note = EvidenceNote.model_validate(
+                            {
+                                "claim": selected_claim,
+                                "doi": selected_doi,
+                                "source_passage": passage,
+                                "excerpt": excerpt,
+                                "locator": locator,
+                                "assessment": note_assessment,
+                                "reviewed_at": datetime.now(timezone.utc),
+                            }
+                        )
+                        updated_notes = active_report.evidence_notes + [note]
+                        if active_report_id is not None and not librarian.save_evidence_notes(
+                            active_report_id,
+                            active_report.evidence_notes,
+                            updated_notes,
+                        ):
+                            st.error(
+                                "The report or its reviews changed. Reopen the report before saving."
+                            )
+                            st.stop()
+                        active_report.evidence_notes = updated_notes
+                        st.session_state[KEY_ACTIVE_REPORT] = active_report.model_dump(mode="json")
+                        st.rerun()
+                    except ValueError:
+                        st.error(
+                            "Complete all fields and copy the excerpt exactly from the supplied passage."
+                        )
+                    except (PyMongoError, sqlite3.Error):
+                        st.error(
+                            "The review could not be saved. Check storage availability and retry."
+                        )
+            else:
+                st.caption("Attach a publication by DOI before reviewing a finding.")
+            for note in active_report.evidence_notes:
+                st.write(f"**User assessment: {note.assessment}**")
+                st.text(f"Finding: {note.claim}\nDOI: {note.doi}\nLocation: {note.locator}")
+                st.text(note.excerpt)
+                st.caption(
+                    "User-supplied passage; publication authenticity and scientific support require review."
+                )
         st.subheader("Research Report")
         st.write("**Summary**")
         st.write(active_report.summary or "(none)")
@@ -836,6 +1127,21 @@ def main() -> None:
             st.write("(none)")
         st.write("**Recommendation**")
         st.write(active_report.recommendation or "(none)")
+
+        with st.expander("Proposed experiment", expanded=True):
+            if active_report.experiment_proposal is not None:
+                for label, content in experiment_sections(active_report.experiment_proposal):
+                    st.write(f"**{label}**")
+                    st.text(content)
+            else:
+                st.info(
+                    active_report.properties.get("experiment_proposal_issue")
+                    or "No structured experiment proposal is available for this report."
+                )
+            st.caption(
+                "An experiment proposal requires specialist review before use. "
+                "No experimental results have been established by this report."
+            )
 
         with st.expander("Engineering Action Plan", expanded=True):
             ap = active_report.action_plan
@@ -874,7 +1180,7 @@ def main() -> None:
         # Demo/Archive Mode: pre-generated examples only
         st.warning(
             "Demo/Archive Mode: You are viewing pre-generated examples. "
-            "Enter your Azure OpenAI API key and endpoint in the sidebar to activate Live mode."
+            "Configure your model connection in the sidebar to activate Live mode."
         )
         st.title("Analogy-Engine: AI Research Workbench")
         st.subheader("Analogy Examples")
@@ -1057,10 +1363,13 @@ def main() -> None:
                         if pipeline_error[0]:
                             raise pipeline_error[0]
                         st.rerun()
-                    except Exception as e:
-                        st.error(f"Authentication error: Check your API key and endpoint. {e}")
-                        with st.expander("Error details"):
-                            st.code(traceback.format_exc(), language="text")
+                    except AgentOutputError as error:
+                        st.error(str(error))
+                    except Exception:
+                        st.error(
+                            "The analysis could not be completed. Test the model connection and try again; "
+                            "the provider may be unavailable or the response may be invalid."
+                        )
                     finally:
                         threading.Thread.start = original_start  # type: ignore[method-assign]
 
@@ -1192,10 +1501,13 @@ def main() -> None:
                                 st.rerun()
                             else:
                                 st.error("Visionary did not return a source suggestion.")
-                        except Exception as e:
-                            st.error(f"Authentication error: Check your API key and endpoint. {e}")
-                            with st.expander("Error details"):
-                                st.code(traceback.format_exc(), language="text")
+                        except AgentOutputError as error:
+                            st.error(str(error))
+                        except Exception:
+                            st.error(
+                                "The analysis could not be completed. Test the model connection and try again; "
+                                "the provider may be unavailable or the response may be invalid."
+                            )
                         finally:
                             threading.Thread.start = original_start  # type: ignore[method-assign]
 

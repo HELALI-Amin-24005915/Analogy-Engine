@@ -7,21 +7,24 @@ Configuration is injected; no hardcoded secrets.
 
 import asyncio
 
-from agents import Architect, Critic, Librarian, Matcher, Scout
+from agents import Architect, Critic, Matcher, Scout
+from agents.storage import create_librarian
 from core.config import build_llm_config, get_config
-from core.schema import ResearchReport
+from core.schema import ResearchReport, ValidatedHypothesis
+from core.structure import assess_structure
 
 
 def run_pipeline(
     raw_text: str,
     *,
+    target_text: str,
     scout: Scout | None = None,
     matcher: Matcher | None = None,
     critic: Critic | None = None,
     architect: Architect | None = None,
 ) -> ResearchReport:
     """
-    Run the full pipeline: text -> Scout -> Matcher -> Critic -> Architect -> ResearchReport.
+    Run the pipeline on two distinct domain texts, never a graph against itself.
 
     Dependencies (agents) are injected; if not provided, they are created
     using config from the environment.
@@ -36,7 +39,15 @@ def run_pipeline(
     Returns:
         ResearchReport from the Architect (final filter).
     """
-    llm_config = build_llm_config()
+    if not raw_text.strip() or not target_text.strip():
+        raise ValueError("Provide source and target domain texts.")
+    if raw_text.strip() == target_text.strip():
+        raise ValueError("Source and target must be different domain texts.")
+    llm_config = (
+        build_llm_config()
+        if any(agent is None for agent in (scout, matcher, critic, architect))
+        else {}
+    )
 
     if scout is None:
         scout = Scout(llm_config=llm_config)
@@ -50,12 +61,25 @@ def run_pipeline(
     async def _run() -> ResearchReport:
         # Filter 1: Abstraction
         graph = await scout.process(raw_text)
-        # Filter 2: Transformation (stub: same graph twice for single-text run)
-        mapping = await matcher.process({"graph_a": graph, "graph_b": graph})
-        # Filter 3: Verification
-        hypothesis = await critic.process(mapping)
+        target_graph = await scout.process(target_text)
+        mapping = await matcher.process({"graph_a": graph, "graph_b": target_graph})
+        assessment = assess_structure(mapping, graph, target_graph)
+        mapping.properties["structure_assessment"] = assessment.model_dump()
+        ok, issues = assessment.valid, assessment.issues
+        hypothesis = (
+            await critic.process(mapping)
+            if ok
+            else ValidatedHypothesis(
+                mapping=mapping, is_consistent=False, issues=issues, confidence=0.0
+            )
+        )
         # Filter 4: Synthesis
         report = await architect.process(hypothesis)
+        # Preserve the actual verdict, not a potentially reconstructed synthesis copy.
+        report.hypothesis = hypothesis
+        report.input_query = f"{raw_text} | {target_text}"
+        report.properties["graph_a"] = graph.model_dump()
+        report.properties["graph_b"] = target_graph.model_dump()
         return report
 
     return asyncio.run(_run())
@@ -82,7 +106,7 @@ async def run_dual_domain_test() -> None:
         "In a circuit, high voltage drives an electric current, while a resistor limits it."
     )
 
-    librarian = Librarian()
+    librarian = create_librarian()
     similar = librarian.search_analogies(f"{text_source} {text_target}")
     if similar:
         print(f"\n📚 {len(similar)} analogie(s) passée(s) similaire(s) trouvée(s):")

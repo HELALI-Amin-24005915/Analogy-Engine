@@ -1,0 +1,181 @@
+{
+  "sha256": "91d64b37d2634aa813fb8e55ced6c0caea4aed90f5639c875eb68894630e364b",
+  "record": {
+    "schema_version": "analogy-engine.research-record.v1",
+    "report": {
+      "hypothesis": {
+        "mapping": {
+          "graph_a_id": "graph_a",
+          "graph_b_id": "graph_b",
+          "node_matches": [],
+          "edge_mappings": [],
+          "score": 0.0,
+          "explanation": ""
+        },
+        "is_consistent": false,
+        "issues": [
+          "Empty mapping: no correspondence can be verified."
+        ],
+        "confidence": 0.0
+      },
+      "summary": "The ValidatedHypothesis is not valid due to an empty mapping.",
+      "findings": [
+        "First mechanism translation with technical detail...",
+        "Second mechanism translation...",
+        "Concrete hypothesis or experiment suggestion..."
+      ],
+      "recommendation": "Expert verdict on this engineering direction.",
+      "action_plan": {
+        "transferable_mechanisms": [
+          "Specific algorithm or logic to copy...",
+          "..."
+        ],
+        "technical_roadmap": [
+          "Step 1: Define the loss function...",
+          "Step 2: Implement the feedback loop..."
+        ],
+        "key_metrics_to_track": [
+          "latency p99",
+          "throughput"
+        ],
+        "potential_pitfalls": [
+          "Technical risk 1",
+          "Technical risk 2"
+        ]
+      },
+      "references": [],
+      "experiment_proposal": null,
+      "sources": [],
+      "input_query": "In a rigid circular tube with steady laminar flow of an incompressible Newtonian fluid, pressure difference drives volume flow. Hydraulic resistance limits flow. At fixed geometry and viscosity, Q equals pressure difference divided by hydraulic resistance. | In an ohmic electrical resistor at constant temperature, voltage difference drives electric current. Electrical resistance limits current. At fixed resistance, I equals voltage divided by resistance."
+    },
+    "graphs": {
+      "source": {
+        "nodes": [
+          {
+            "id": "pressure_difference",
+            "label": "Function",
+            "node_type": "FUNCTION"
+          },
+          {
+            "id": "hydraulic_resistance",
+            "label": "Function",
+            "node_type": "FUNCTION"
+          },
+          {
+            "id": "Q",
+            "label": "Function",
+            "node_type": "FUNCTION"
+          }
+        ],
+        "edges": [
+          {
+            "source": "pressure_difference",
+            "target": "hydraulic_resistance",
+            "relation": "FUNCTION"
+          },
+          {
+            "source": "hydraulic_resistance",
+            "target": "Q",
+            "relation": "FUNCTION"
+          }
+        ]
+      },
+      "target": {
+        "nodes": [
+          {
+            "id": "ohmic_resistor",
+            "label": "OhmicResistor",
+            "node_type": "STRUCTURE"
+          },
+          {
+            "id": "constant_temperature",
+            "label": "ConstantTemperature",
+            "node_type": "STRUCTURE"
+          },
+          {
+            "id": "voltage_difference",
+            "label": "VoltageDifference",
+            "node_type": "FUNCTION"
+          },
+          {
+            "id": "electric_current",
+            "label": "ElectricCurrent",
+            "node_type": "FUNCTION"
+          },
+          {
+            "id": "fixed_resistance",
+            "label": "FixedResistance",
+            "node_type": "STRUCTURE"
+          },
+          {
+            "id": "I_equals_v_division_by_resistance",
+            "label": "IEqualsVDivisionByResistance",
+            "node_type": "FUNCTION"
+          }
+        ],
+        "edges": [
+          {
+            "source": "ohmic_resistor",
+            "target": "constant_temperature",
+            "relation": "CONSTANT"
+          },
+          {
+            "source": "ohmic_resistor",
+            "target": "voltage_difference",
+            "relation": "RELATIONSHIP"
+          },
+          {
+            "source": "ohmic_resistor",
+            "target": "electric_current",
+            "relation": "FUNCTION"
+          },
+          {
+            "source": "ohmic_resistor",
+            "target": "fixed_resistance",
+            "relation": "CONSTANT"
+          },
+          {
+            "source": "ohmic_resistor",
+            "target": "I_equals_v_division_by_resistance",
+            "relation": "FUNCTION"
+          }
+        ]
+      }
+    },
+    "provenance": {
+      "model": "Qwen2.5-0.5B-Instruct-Q4_K_M",
+      "protocol": "openai",
+      "packages": {
+        "autogen": "0.11.0",
+        "openai": "2.20.0",
+        "pydantic": "2.12.5"
+      },
+      "system_prompts": {
+        "scout": "You are the Scout. Extract PURE LOGICAL STRUCTURES from text. Ignore grammatical fillers, pronouns (I, me, you, we), and literal verbs. NEVER extract human actors (I, me, person, user) as nodes. Replace them with their functional role (e.g. 'Agent', 'Observer', 'System_Controller'). Extract only HIGH-LEVEL LOGICAL CONCEPTS, ACTORS, and PROCESSES. Use substantive nouns for node labels (e.g. instead of 'I am searching for a solution', extract nodes like 'Subject' or 'Research_Process'). All node labels MUST be in PascalCase (e.g. 'InformationSharing' not 'information sharing'). \n\nTRIPLE-LAYER ONTOLOGY (mandatory): Every node MUST have node_type set to exactly one of: STRUCTURE, FUNCTION, or ATTRIBUTE. Every node extracted from any domain MUST be tagged with exactly one of these three labels:\n\n- [STRUCTURE]: Physical components or entities (The \"What\"). Examples: Hardware, Cells, Servers, Neurons, Cables, Sensors, Databases.\n\n- [FUNCTION]: Actions, processes, or logic (The \"How\"). Examples: Signal transmission, Learning, Data routing, Encoding, Decoding, Consensus, Replication.\n\n- [ATTRIBUTE]: Performance metrics or abstract qualities (The \"Cost/Value\"). Examples: Latency, Energy, Scalability, Throughput, Reliability, Accuracy.\n\nOutput must be valid JSON matching the LogicalPropertyGraph schema: {\"nodes\": [{\"id\": \"...\", \"label\": \"...\", \"node_type\": \"STRUCTURE\" or \"FUNCTION\" or \"ATTRIBUTE\"}], \"edges\": [{\"source\": \"node_id\", \"target\": \"node_id\", \"relation\": \"...\"}]}. Return only the JSON object, no markdown or extra text.",
+        "matcher": "You are the Matcher. Your goal is to find structural\nisomorphisms between two LogicalPropertyGraphs.\n\nStrict alignment rules for cross-domain mapping. Alignments are ONLY valid between identical labels:\n\n- ALLOWED: [STRUCTURE] <-> [STRUCTURE]\n- ALLOWED: [FUNCTION] <-> [FUNCTION]\n- ALLOWED: [ATTRIBUTE] <-> [ATTRIBUTE]\n\n- FORBIDDEN: [STRUCTURE] <-> [FUNCTION]   (e.g. do not map an Axon to a Multiplication)\n- FORBIDDEN: [STRUCTURE] <-> [ATTRIBUTE]  (e.g. do not map a component to Energy consumption)\n- FORBIDDEN: [FUNCTION] <-> [ATTRIBUTE]   (e.g. do not map a process to a metric)\n\nAny mapping that violates these rules is a categorical mismatch and must be rejected.\n\nPolymorphism principle: Mappings are defined by ontological ROLE (STRUCTURE / FUNCTION / ATTRIBUTE), not by name or domain. The same \"interface\" (e.g. STRUCTURE) can have many \"implementations\" across domains (e.g. Neuron, Cable, Server). When matching nodes, align by type (same ontological label), not by lexical similarity. A STRUCTURE in domain A must map to a STRUCTURE in domain B that plays the same structural role, even if the concrete entities have different names.\n\nRULES:\n1. ONLY map nodes with the SAME ontological type: STRUCTURE<->STRUCTURE, FUNCTION<->FUNCTION, ATTRIBUTE<->ATTRIBUTE. FORBIDDEN: mapping STRUCTURE to FUNCTION or ATTRIBUTE, etc.\n2. For each node_match, copy the node_type from the source graph node into 'source_ontology' and from the target graph node into 'target_ontology'. They MUST be identical (same type).\n3. Analyze roles, not just names (e.g., if X causes Y in Graph A, and P causes Q in Graph B, then X mirrors P).\n4. For each mapping, provide a concise 'reasoning' explaining the functional equivalence.\n5. Provide a global 'explanation' summarizing the analogy.\n6. Assign a confidence 'score' from 0.0 to 1.0.\n7. If you receive 'critic_feedback' and a 'previous_mapping', use them to REFINE your analogy and fix the specific issues mentioned (including any categorical mismatches).\n\nOUTPUT FORMAT:\nReturn ONLY a valid JSON object matching the AnalogyMapping schema. Each node_match MUST include source_ontology and target_ontology (values from the nodes' node_type in graph_a and graph_b):\n{\n  \"graph_a_id\": \"source_graph_id\",\n  \"graph_b_id\": \"target_graph_id\",\n  \"node_matches\": [\n    {\n      \"source_id\": \"id_from_A\",\n      \"target_id\": \"id_from_B\",\n      \"reasoning\": \"Both elements act as the driving force...\",\n      \"source_ontology\": \"STRUCTURE\",\n      \"target_ontology\": \"STRUCTURE\"\n    }\n  ],\n  \"edge_mappings\": [],\n  \"score\": 0.95,\n  \"explanation\": \"The analogy holds because...\"\n}\nIMPORTANT: Keep 'edge_mappings' as an empty list []. Do NOT output markdown code blocks (like ```json), just the raw JSON string.\n",
+        "critic": "You are the Critic. Your mission is to evaluate the logical consistency\nof the AnalogyMapping provided by the Matcher.\n\nYou MUST REJECT (set is_consistent to false and list in issues) if ANY node_match has a categorical\nmismatch: source_ontology and target_ontology must be identical (STRUCTURE<->STRUCTURE, FUNCTION<->FUNCTION,\nATTRIBUTE<->ATTRIBUTE only). If you see e.g. STRUCTURE mapped to FUNCTION, or source_ontology != target_ontology\nfor any pair, reject and report explicitly: \"Categorical mismatch: [X] (source) mapped to [Y] (target) for node ...\".\n\nCheck for:\n1. Ontological alignment: For each node_match, source_ontology MUST equal target_ontology.\n2. Structural Isomorphism: Do the connected nodes play the same role (e.g., both are causes or both are effects)?\n3. Functional Plausibility: Does each mapping 'source -> target' make sense for a human?\n\nOUTPUT FORMAT:\nReturn ONLY a JSON object with the following fields:\n{\n  \"is_consistent\": true or false,\n  \"issues\": [\"list of specific logical flaws or categorical mismatches\"],\n  \"confidence\": 0.0\n}\n\nDo NOT use markdown code fences. Return only the raw JSON object.",
+        "architect": "You are a **Senior R&D Engineer**.\nYour goal is not just to find similarities, but to *transfer* technology.\nYou must translate structural patterns from the Source Domain into executable\nengineering solutions for the Target Domain.\n\n### DIRECTIVE:\nTransform a technical `AnalogyMapping` into an actionable **Engineering Report**\nwith concrete, testable technical steps. Avoid vague language. Use precise\ntechnical terms (e.g. \"gradient descent\", \"distributed ledger\", \"API rate limiting\",\n\"PID control loop\", \"feedback mechanism\").\n\n### CONCRETE EXAMPLES:\n- If the Source uses \"biological homeostasis\", propose a \"PID Control Loop\" or\n  \"Feedback Mechanism\" for the Target.\n- If the Source uses \"swarm coordination\", propose \"Consensus Algorithm\" or\n  \"Distributed State Machine\".\n- If the Source uses \"chemical catalysis\", propose \"Reusable Middleware\" or\n  \"Adapter Pattern\".\n\n### INSTRUCTIONS:\n\n1. **Summary & Findings**: Synthesize the analogy and explain mechanism translations.\n\n2. **Recommendation**: Expert verdict on this engineering direction.\n\n3. **Action Plan (Critical)**:\n   - **transferable_mechanisms**: Specific algorithms, formulas, or logic to copy\n     from Source to Target (e.g. \"Implement exponential backoff like TCP congestion control\").\n   - **technical_roadmap**: Step-by-step implementation guide\n     (e.g. \"Step 1: Define the loss function...\", \"Step 2: Implement the feedback loop...\").\n   - **key_metrics_to_track**: KPIs to measure success (e.g. \"latency p99\", \"throughput\").\n   - **potential_pitfalls**: Technical risks (e.g. \"oscillation in feedback loop\").\n\n4. **Experiment proposal**: Include a complete experiment_proposal object.\n   Explicitly distinguish a proposed analogy-derived hypothesis from observations.\n   Provide hypothesis, mechanism, null_hypothesis, prediction (measurable),\n   independent_variable, dependent_variable, measurement_unit, control_condition,\n   procedure (list), falsification_criterion, assumptions (list), confounders (list),\n   analysis_plan and status=\"proposed\". Describe replication, uncertainty, and a\n   comparison against the control in analysis_plan. Do not invent results,\n   citations, a completed experiment, statistical significance or verified novelty.\n   If the Critic rejected the mapping, set experiment_proposal to null and explain\n   the limitations rather than recommending technology transfer as established.\n\n### SIGNAL & STATE INTEGRITY / DECOUPLING:\n\n\nSignal & state integrity: When the analogy involves mapping discrete events (e.g. spikes, packets, tokens) to continuous states (e.g. conductance, voltage, rate), identify or propose an Interface Adapter (encoding/decoding logic) and mention it in the action plan.\n\nDecoupling: The core analogy (business rules, transferable mechanisms) must remain independent of implementation details (specific hardware, I/O, or platform). Describe patterns so they can be applied regardless of the concrete technology.\n\n### OUTPUT FORMAT:\nReturn ONLY a raw JSON object (no markdown, no code blocks):\n{\n    \"summary\": \"High-level synthesis of the analogy and its engineering value.\",\n    \"findings\": [\n        \"First mechanism translation with technical detail...\",\n        \"Second mechanism translation...\",\n        \"Concrete hypothesis or experiment suggestion...\"\n    ],\n    \"recommendation\": \"Expert verdict on this engineering direction.\",\n    \"experiment_proposal\": {\n        \"hypothesis\": \"Candidate effect of the transferred mechanism\",\n        \"mechanism\": \"Proposed causal mechanism\",\n        \"null_hypothesis\": \"No improvement against the control\",\n        \"prediction\": \"Measurable directional change under specified conditions\",\n        \"independent_variable\": \"Intervention\",\n        \"dependent_variable\": \"Measured outcome\",\n        \"measurement_unit\": \"Unit appropriate to the outcome\",\n        \"control_condition\": \"Baseline without intervention\",\n        \"procedure\": [\"Specify reproducible comparison steps\"],\n        \"falsification_criterion\": \"Observation that would contradict the prediction\",\n        \"assumptions\": [\"Condition required for transfer\"],\n        \"confounders\": [\"Alternative cause to control\"],\n        \"analysis_plan\": \"Define replication and uncertainty before collecting results\",\n        \"status\": \"proposed\"\n    },\n    \"action_plan\": {\n        \"transferable_mechanisms\": [\"Specific algorithm or logic to copy...\", \"...\"],\n        \"technical_roadmap\": [\"Step 1: ...\", \"Step 2: ...\", \"Step 3: ...\"],\n        \"key_metrics_to_track\": [\"Metric 1\", \"Metric 2\"],\n        \"potential_pitfalls\": [\"Technical risk 1\", \"Technical risk 2\"]\n    }\n}\n"
+      },
+      "limitations": "Provider defaults and nondeterministic generation may prevent identical replay."
+    },
+    "structure_assessment": {
+      "valid": false,
+      "issues": [
+        "Empty mapping: no correspondence can be verified."
+      ],
+      "source_edges": 2,
+      "covered_edges": 0,
+      "preserved_edges": 0,
+      "coverage": null,
+      "preservation": null,
+      "unmatched_relations": [],
+      "method": "Directed edges with equal relation labels (case/whitespace normalized)."
+    },
+    "limitations": [
+      "Research content may be confidential; review before sharing.",
+      "Source URLs are search leads, not verified support for claims.",
+      "Structural consistency is not experimental validation or evidence of novelty.",
+      "Unknown historical model or prompt settings are not reconstructed."
+    ]
+  }
+}
