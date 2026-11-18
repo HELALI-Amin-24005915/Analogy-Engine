@@ -24,6 +24,9 @@ pydantic-settings>=2.0.0
 # Protocols
 mcp>=0.1.0           # Azure Model Context Protocol
 
+# Build tooling: patched wheel/manifest handling (CI runner may include older setuptools)
+setuptools>=84.1.0
+
 # Dev: lint, format, type-check, security audit, tests
 ruff>=0.8.0
 mypy>=1.11.0
